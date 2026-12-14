@@ -58,7 +58,7 @@ ol.loop b{font-weight:600}
       <p class="lead">La PL lee los sensores y genera las señales; el PS ejecuta el bucle de 100 Hz, decide y habla MAVLink con GRIFO. Es una propuesta para tu block design de Vivado.</p>
     </div>
     <div class="figs">
-      <div class="fg"><b>5</b><span>UART en la PL (1 futura)</span></div>
+      <div class="fg"><b>3 + 2</b><span>UART Lite + UART16550 (1 futura)</span></div>
       <div class="fg"><b>100 Hz</b><span>bucle del PS por IRQ</span></div>
       <div class="fg"><b>1</b><span>bus AXI-Lite (GP0)</span></div>
     </div>
@@ -78,7 +78,7 @@ ol.loop b{font-weight:600}
 
 <section class="band" style="padding-top:0"><div class="in">
   <h2>Bloques de la PL</h2>
-  <p class="sec">Cada bloque propio cuelga del bus AXI-Lite con unos pocos registros de 32 bits que el PS lee o escribe. Las UART son el IP de Xilinx <code>AXI UART16550</code>.</p>
+  <p class="sec">Cada bloque propio cuelga del bus AXI-Lite con unos pocos registros de 32 bits que el PS lee o escribe. Las UART son IP de Xilinx: <code>AXI UART Lite</code> para las de velocidad fija y poco tráfico, y <code>AXI UART16550</code> para la IMU y el XBee.</p>
   <div class="scroll"><table class="stack"><thead><tr><th>Bloque</th><th>Conecta con</th><th>Qué hace</th><th>Registros para el PS</th></tr></thead><tbody id="tb"></tbody></table></div>
 </div></section>
 
@@ -92,7 +92,7 @@ ol.loop b{font-weight:600}
     <h2>Por decidir contigo</h2>
     <p class="sec">Lo que cambia el diseño según tu placa y tu proyecto actual.</p>
     <div class="dec">
-      <div><b>XBee:</b> en un <code>AXI UART16550</code> como el resto, o en la UART0 dura del PS sacada por EMIO (FIFO de 64 B en vez de 16 B).</div>
+      <div><b>Una sola clase de UART:</b> si prefieres un único driver, todas pueden ser <code>AXI UART16550</code>; ocupa más FPGA, pero en la Zybo sobra.</div>
       <div><b>IMU en fase 2 (SH-2 a 3 Mbaud):</b> con 100 MHz no sale exacto. El 16550 admite un reloj externo XIN de 48 MHz: 48 MHz / 16 = 3 Mbaud.</div>
       <div><b>Pines:</b> qué Pmod de la Zybo lleva cada señal (encoders, PWM, radio, UART). Va en el <code>.xdc</code>.</div>
       <div><b>Sistema del PS:</b> propongo <b>bare-metal</b> (sin Linux), como tienes ahora: el bucle de 100 Hz es más predecible.</div>
@@ -105,11 +105,11 @@ ol.loop b{font-weight:600}
 {
 const s=document.getElementById('d');
 const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida, b bidireccional, f futuro, e EMIO
- ['GPS M9N','UART 115200 · NMEA 5 Hz','AXI UART16550 · GPS','FIFO 16 B · IRQ','i'],
- ['IMU BNO085','RVC 115200 → SH-2 3 Mbaud','AXI UART16550 · IMU','reloj XIN 48 MHz (fase 2)','i'],
- ['XBee-PRO 900HP','UART 115200 ↔ GRIFO','AXI UART16550 · XBee','MAVLink, sin CTS','b'],
- ['Raspberry Pi 4','UART 115200 · MAVLink','AXI UART16550 · RPi','HEARTBEAT 1 Hz','b'],
- ['ZED-F9P (futuro)','UART 115200 · RTK','AXI UART16550 · F9P','se añade al comprarlo','f'],
+ ['GPS M9N','UART 115200 · NMEA 5 Hz','AXI UART Lite · GPS','115200 fija · FIFO 16 B','i'],
+ ['IMU BNO085','RVC 115200 → SH-2 3 Mbaud','AXI UART16550 · IMU','XIN 48 MHz → 3 Mbaud exactos','i'],
+ ['XBee-PRO 900HP','UART 115200 ↔ GRIFO','AXI UART16550 · XBee','umbral + timeout de IRQ','b'],
+ ['Raspberry Pi 4','UART 115200 · MAVLink','AXI UART Lite · RPi','115200 fija · MAVLink','b'],
+ ['ZED-F9P (futuro)','UART 115200 · RTK','AXI UART Lite · F9P','se añade al comprarlo','f'],
  ['Futaba R7008SB','PWM CH1 · CH3 · CH5 · CH6','lector_rc','ancho en µs · failsafe','i'],
  ['Encoder R','Hall A/B · 3,3 V','encoder_cuadratura R','×4 · 32 bits · latch','i'],
  ['Encoder L','Hall A/B · 3,3 V','encoder_cuadratura L','×4 · 32 bits · latch','i'],
@@ -165,7 +165,8 @@ h+=ln([[X.z+X.zw,672],[X.r-2,672]],'var(--ln)',{e:'a'});
 h+=`<text x="${X.r}" y="96" font-size="12.5" fill="var(--mut)">PS → PL:</text><text x="${X.r}" y="114" font-size="12.5" fill="var(--mut)">escribe PWM,</text><text x="${X.r}" y="132" font-size="12.5" fill="var(--mut)">lee cuentas,</text><text x="${X.r}" y="150" font-size="12.5" fill="var(--mut)">canales y UART</text><text x="${X.r}" y="168" font-size="12.5" fill="var(--mut)">por GP0.</text>`;
 s.innerHTML=h;
 
-const T=[['AXI UART16550 ×4 (+1)','GPS, IMU, XBee, RPi4 (F9P futuro)','Recibe y envía bytes; FIFO de 16 B e interrupción por dato','Driver de Xilinx <code>XUartNs550</code>'],
+const T=[['AXI UART Lite ×2 (+1)','GPS, RPi4 (F9P futuro)','Velocidad fija (115200) elegida al sintetizar; FIFO de 16 B; ~1 interrupción por byte','Driver de Xilinx <code>XUartLite</code>'],
+['AXI UART16550 ×2','IMU, XBee','Velocidad programable desde C; interrupción con umbral (1/4/8/14 B) y timeout de carácter; reloj externo XIN de 48 MHz para la IMU','Driver de Xilinx <code>XUartNs550</code>'],
 ['lector_rc','R7008SB: CH1, CH3, CH5, CH6','Mide el ancho de cada pulso; marca radio perdida si CH3 &lt; 1000 µs o sin pulsos','<code>CH1..CH6</code> (µs), <code>VALIDO</code>'],
 ['encoder_cuadratura ×2','Hall A/B de cada motor','Sincroniza A y B, cuenta ×4 y copia la cuenta en cada tick','<code>CUENTA</code>, <code>CUENTA_LATCH</code>, <code>ERRORES</code>'],
 ['ticks_100hz','Interna','Base de tiempo del ICD; interrumpe al PS cada 10 ms','<code>TICKS</code>, <code>SUBTICKS</code> (µs)'],
