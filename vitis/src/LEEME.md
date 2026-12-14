@@ -11,3 +11,6 @@ Solo las fuentes (`.c` y `.h`), no el espacio de trabajo de Vitis. Por ejemplo:
 Para usar MAVLink, añade a las rutas de inclusión del proyecto: `../../mavlink/c` y `../../mavlink`.
 
 Contraseñas, claves Wi-Fi o tokens: en `secretos.h`, que **no** se sube (está en `.gitignore`).
+
+Al compilar, la librería MAVLink da avisos *taking address of packed member*: son normales en MAVLink con GCC.
+Para ocultarlos, añade `-Wno-address-of-packed-member` en las opciones del compilador de Vitis.
