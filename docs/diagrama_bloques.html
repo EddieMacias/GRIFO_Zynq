@@ -1,0 +1,179 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Diagrama de bloques Zynq</title>
+<meta name="claude:search" content="Diagrama de bloques propuesto para la Zybo Zynq del UGV: los sensores y actuadores a la izquierda, los bloques de la lógica programable (PL) en el centro unidos por un bus AXI-Lite, y el bucle de control de 100 Hz del procesador (PS) a la derecha. Debajo, tablas con cada bloque, sus registros y el orden del bucle. Esquema técnico oscuro, parecido a un block design de Vivado.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+</head><body>
+<style>
+/* VOICE work: technical schematic for one engineer
+   IDEA a Vivado block design, cleaned up: externals left, PL centre, PS right
+   PICTURE the full block diagram as one wide SVG
+   COLOUR GRIFO palette: carbon ground, cyan for PL/bus, soft blue for PS
+   TYPE IBM Plex Sans + Plex Mono for signal and register names
+   LAYOUT title + key figures, diagram full width (scrolls on phone), tables below */
+:root{color-scheme:light dark;--bg:light-dark(#F4F7F9,#111820);--panel:light-dark(#FFFFFF,#1A2530);--surf:light-dark(#EEF2F5,#222F3A);--bd:light-dark(#C9D3DA,#34434F);--ink:light-dark(#14202A,#E6EDF2);--mut:light-dark(#4E5F6C,#9BAAB5);--acc:light-dark(#12808B,#36B8C4);--info:light-dark(#2F6FA8,#6FA8DC);--ok:light-dark(#2E8A5C,#48B881);--ln:light-dark(#7A8B97,#7F909C)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 10px;font-weight:700}
+h2{font-size:24px;line-height:1.2;letter-spacing:-.01em;margin:0 0 6px}
+.lead{color:var(--mut);max-width:62ch;margin:0}
+.top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px}
+.fg{background:var(--panel);border:1px solid var(--bd);border-radius:8px;padding:10px 12px}
+.fg b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.fg span{font-size:13px;color:var(--mut)}
+.leg{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:13px;color:var(--mut)}
+.leg i{display:inline-block;width:26px;height:0;vertical-align:middle;margin-right:6px;border-top:2px solid var(--ln)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.dia{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:8px}
+.dia svg{display:block;width:100%;min-width:1080px;height:auto}
+.hint{font-size:13px;color:var(--mut);margin:8px 2px 0}
+.sec{color:var(--mut);margin:0 0 16px;max-width:70ch}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--bd);vertical-align:top}
+th{font-weight:600;color:var(--mut);background:var(--surf);font-size:13px}
+tr:last-child td{border-bottom:0}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;color:var(--acc);overflow-wrap:anywhere}
+.fut{color:var(--mut)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+ol.loop{margin:0;padding:0;list-style:none;counter-reset:p;display:grid;gap:8px}
+ol.loop li{counter-increment:p;display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;background:var(--panel);border:1px solid var(--bd);border-radius:8px;padding:9px 12px;font-size:15px}
+ol.loop li::before{content:counter(p);font-weight:700;color:var(--info);font-size:18px}
+ol.loop b{font-weight:600}
+.dec{display:grid;gap:10px}
+.dec div{background:var(--panel);border:1px solid var(--bd);border-left:3px solid var(--acc);border-radius:8px;padding:10px 14px;font-size:15px}
+.note{font-size:13px;color:var(--mut);margin-top:14px}
+@media(max-width:860px){.top,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding:10px 8px;border-bottom:1px solid var(--bd)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mut);font-size:12px;flex:none}}
+</style>
+
+<section class="band"><div class="in">
+  <div class="top">
+    <div>
+      <h1>Diagrama de bloques de la Zynq</h1>
+      <p class="lead">La PL lee los sensores y genera las señales; el PS ejecuta el bucle de 100 Hz, decide y habla MAVLink con GRIFO. Es una propuesta para tu block design de Vivado.</p>
+    </div>
+    <div class="figs">
+      <div class="fg"><b>5</b><span>UART en la PL (1 futura)</span></div>
+      <div class="fg"><b>100 Hz</b><span>bucle del PS por IRQ</span></div>
+      <div class="fg"><b>1</b><span>bus AXI-Lite (GP0)</span></div>
+    </div>
+  </div>
+  <div class="leg">
+    <span><i style="border-color:var(--ln)"></i>Señal externa</span>
+    <span><i style="border-top:4px solid var(--acc)"></i>Bus AXI-Lite</span>
+    <span><i style="border-top:2px dashed var(--info)"></i>Interrupción</span>
+    <span><i style="border-top:2px dashed var(--mut)"></i>Futuro</span>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+  <div class="scroll dia"><svg id="d" viewBox="0 -26 1240 786" role="img" aria-label="Diagrama de bloques de la Zynq"></svg></div>
+  <p class="hint">En el móvil, desliza el diagrama hacia los lados.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+  <h2>Bloques de la PL</h2>
+  <p class="sec">Cada bloque propio cuelga del bus AXI-Lite con unos pocos registros de 32 bits que el PS lee o escribe. Las UART son el IP de Xilinx <code>AXI UART16550</code>.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Bloque</th><th>Conecta con</th><th>Qué hace</th><th>Registros para el PS</th></tr></thead><tbody id="tb"></tbody></table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in two">
+  <div>
+    <h2>El bucle de 100 Hz del PS</h2>
+    <p class="sec">Lo dispara la interrupción de <code>ticks_100hz</code>. Todo lee y escribe en la pizarra <code>EstadoUgv g_ugv</code>.</p>
+    <ol class="loop" id="lp"></ol>
+  </div>
+  <div>
+    <h2>Por decidir contigo</h2>
+    <p class="sec">Lo que cambia el diseño según tu placa y tu proyecto actual.</p>
+    <div class="dec">
+      <div><b>XBee:</b> en un <code>AXI UART16550</code> como el resto, o en la UART0 dura del PS sacada por EMIO (FIFO de 64 B en vez de 16 B).</div>
+      <div><b>IMU en fase 2 (SH-2 a 3 Mbaud):</b> con 100 MHz no sale exacto. El 16550 admite un reloj externo XIN de 48 MHz: 48 MHz / 16 = 3 Mbaud.</div>
+      <div><b>Pines:</b> qué Pmod de la Zybo lleva cada señal (encoders, PWM, radio, UART). Va en el <code>.xdc</code>.</div>
+      <div><b>Sistema del PS:</b> propongo <b>bare-metal</b> (sin Linux), como tienes ahora: el bucle de 100 Hz es más predecible.</div>
+    </div>
+    <p class="note">La consola de depuración usa la UART1 del PS (el micro-USB de la Zybo) y no aparece en el diagrama.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const s=document.getElementById('d');
+const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida, b bidireccional, f futuro, e EMIO
+ ['GPS M9N','UART 115200 · NMEA 5 Hz','AXI UART16550 · GPS','FIFO 16 B · IRQ','i'],
+ ['IMU BNO085','RVC 115200 → SH-2 3 Mbaud','AXI UART16550 · IMU','reloj XIN 48 MHz (fase 2)','i'],
+ ['XBee-PRO 900HP','UART 115200 ↔ GRIFO','AXI UART16550 · XBee','MAVLink, sin CTS','b'],
+ ['Raspberry Pi 4','UART 115200 · MAVLink','AXI UART16550 · RPi','HEARTBEAT 1 Hz','b'],
+ ['ZED-F9P (futuro)','UART 115200 · RTK','AXI UART16550 · F9P','se añade al comprarlo','f'],
+ ['Futaba R7008SB','PWM CH1 · CH3 · CH5 · CH6','lector_rc','ancho en µs · failsafe','i'],
+ ['Encoder R','Hall A/B · 3,3 V','encoder_cuadratura R','×4 · 32 bits · latch','i'],
+ ['Encoder L','Hall A/B · 3,3 V','encoder_cuadratura L','×4 · 32 bits · latch','i'],
+ ['INA226','I²C · voltaje y corriente','EMIO · I²C0 del PS','paso directo, sin AXI','e'],
+ ['MDD10A (2 canales)','PWM + DIR · 20 kHz','pwm_motores','±100 % con signo','o'],
+ ['Servo S3102','50 Hz · 1000–2000 µs','pwm_servo','registro en µs','o']];
+const P=[['Leer sensores','NMEA, RVC, encoders, RC, I²C'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD','100 Hz, con tick']];
+const X={ex:16,ew:184,pl:236,plw:440,a:256,aw:200,bus:478,b:500,bw:160,ps:700,psw:380,p:712,pw:214,z:938,zw:128,r:1104,rw:120};
+const ry=i=>56+i*62, rh=46, py=i=>56+i*84, ph=56;
+const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const box=(x,y,w,h,t,u,o={})=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${o.f||'var(--panel)'}" stroke="${o.s||'var(--bd)'}" ${o.d?'stroke-dasharray="5 4"':''} stroke-width="1.3"/><text x="${x+10}" y="${y+(u?19:h/2+5)}" font-size="14" font-weight="600" fill="${o.d?'var(--mut)':'var(--ink)'}">${esc(t)}</text>${u?`<text x="${x+10}" y="${y+36}" font-size="12.5" fill="var(--mut)">${esc(u)}</text>`:''}`;
+const ln=(pts,c,o={})=>`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="${o.w||1.6}" ${o.d?'stroke-dasharray="5 4"':''} ${o.e?`marker-end="url(#${o.e})"`:''} ${o.s?`marker-start="url(#${o.s})"`:''}/>`;
+let h=`<defs>${['a','m','i'].map(k=>`<marker id="${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${k=='i'?'var(--info)':k=='m'?'var(--mut)':'var(--ln)'}"/></marker>`).join('')}</defs>`;
+// zonas
+h+=`<rect x="${X.pl}" y="14" width="${X.plw}" height="732" rx="10" fill="color-mix(in srgb,var(--acc) 7%,transparent)" stroke="color-mix(in srgb,var(--acc) 45%,transparent)"/>`;
+h+=`<text x="${X.pl+14}" y="38" font-size="15" font-weight="700" fill="var(--acc)">PL · lógica programable (VHDL)</text>`;
+h+=`<rect x="${X.ps}" y="14" width="${X.psw}" height="732" rx="10" fill="color-mix(in srgb,var(--info) 7%,transparent)" stroke="color-mix(in srgb,var(--info) 45%,transparent)"/>`;
+h+=`<text x="${X.ps+14}" y="38" font-size="15" font-weight="700" fill="var(--info)">PS · ARM Cortex-A9 (C, bare-metal)</text>`;
+// bus AXI
+h+=ln([[X.bus,744],[X.bus,2],[X.ps+40,2],[X.ps+40,12]],'var(--acc)',{w:4});
+h+=`<text x="${X.bus+8}" y="736" font-size="12.5" fill="var(--acc)">AXI-Lite</text><text x="${X.bus+10}" y="-6" font-size="12.5" fill="var(--acc)">M_AXI_GP0</text>`;
+// filas externas y PL
+E.forEach(([t,u,b,bu,k],i)=>{
+ const y=ry(i),cy=y+rh/2,f=k=='f';
+ h+=box(X.ex,y,X.ew,rh,t,u,{d:f});
+ h+=box(X.a,y,X.aw,rh,b,bu,{d:f,s:f?'var(--bd)':'color-mix(in srgb,var(--acc) 55%,var(--bd))'});
+ const c=f?'var(--mut)':'var(--ln)',m=f?'m':'a';
+ if(k=='o')h+=ln([[X.a,cy],[X.ex+X.ew+2,cy]],c,{e:m});
+ else h+=ln([[X.ex+X.ew,cy],[X.a-2,cy]],c,{e:m,s:(k=='b'||k=='e')?m:0,d:f});
+ if(k=='e')h+=ln([[X.a+X.aw,cy],[X.ps-2,cy]],'var(--ln)',{e:'a',s:'a'})+`<text x="${X.b+6}" y="${cy-6}" font-size="12.5" fill="var(--mut)">I²C0 por EMIO</text>`;
+ else h+=ln([[X.a+X.aw,cy],[X.bus,cy]],f?'var(--mut)':'var(--acc)',{w:2,d:f});
+});
+// columna B
+h+=box(X.b,62,X.bw,46,'xlconcat','IRQ de UART + tick',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
+h+=box(X.b,140,X.bw,58,'ticks_100hz','contador 100 Hz');
+h+=`<text x="${X.b+10}" y="190" font-size="12.5" fill="var(--mut)">latch a encoders</text>`;
+h+=ln([[X.bus,169],[X.b,169]],'var(--acc)',{w:2});
+h+=ln([[X.b+X.bw/2,140],[X.b+X.bw/2,110]],'var(--info)',{d:1,e:'i'});
+h+=box(X.b,230,X.bw,46,'FCLK0 · 100 MHz','reloj y reset',{d:1,f:'transparent'});
+h+=ln([[X.b+X.bw,85],[X.p-2,85]],'var(--info)',{d:1,e:'i'});
+h+=`<text x="${X.b+X.bw+4}" y="76" font-size="11.5" fill="var(--info)">IRQ_F2P</text>`;
+// PS: bucle
+P.forEach(([t,u],i)=>{const y=py(i);h+=box(X.p,y,X.pw,ph,`${i+1}. ${t}`,u,{s:'color-mix(in srgb,var(--info) 50%,var(--bd))'});
+ if(i<P.length-1)h+=ln([[X.p+X.pw/2,y+ph],[X.p+X.pw/2,py(i+1)-2]],'var(--info)',{e:'i'});
+ if(i<7)h+=ln([[X.p+X.pw,y+ph/2],[X.z,y+ph/2]],'var(--mut)',{w:1.2});});
+h+=`<rect x="${X.z}" y="56" width="${X.zw}" height="560" rx="8" fill="var(--surf)" stroke="var(--info)" stroke-width="1.5"/>`;
+h+=`<text x="${X.z+X.zw/2}" y="300" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)">EstadoUgv</text><text x="${X.z+X.zw/2}" y="320" text-anchor="middle" font-size="13" fill="var(--mut)">g_ugv</text><text x="${X.z+X.zw/2}" y="346" text-anchor="middle" font-size="12.5" fill="var(--mut)">pizarra común</text>`;
+['gps','imu','enc','rc','bat','ctrl','estado'].forEach((v,i)=>h+=`<text x="${X.z+X.zw/2}" y="${392+i*18}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="12" fill="var(--acc)">${v}</text>`);
+h+=box(X.z,644,X.zw,56,'SD0','microSD');
+h+=ln([[X.p+X.pw,672],[X.z-2,672]],'var(--mut)',{e:'m'});
+h+=box(X.r,644,X.rw,56,'microSD','log a 100 Hz');
+h+=ln([[X.z+X.zw,672],[X.r-2,672]],'var(--ln)',{e:'a'});
+h+=`<text x="${X.r}" y="96" font-size="12.5" fill="var(--mut)">PS → PL:</text><text x="${X.r}" y="114" font-size="12.5" fill="var(--mut)">escribe PWM,</text><text x="${X.r}" y="132" font-size="12.5" fill="var(--mut)">lee cuentas,</text><text x="${X.r}" y="150" font-size="12.5" fill="var(--mut)">canales y UART</text><text x="${X.r}" y="168" font-size="12.5" fill="var(--mut)">por GP0.</text>`;
+s.innerHTML=h;
+
+const T=[['AXI UART16550 ×4 (+1)','GPS, IMU, XBee, RPi4 (F9P futuro)','Recibe y envía bytes; FIFO de 16 B e interrupción por dato','Driver de Xilinx <code>XUartNs550</code>'],
+['lector_rc','R7008SB: CH1, CH3, CH5, CH6','Mide el ancho de cada pulso; marca radio perdida si CH3 &lt; 1000 µs o sin pulsos','<code>CH1..CH6</code> (µs), <code>VALIDO</code>'],
+['encoder_cuadratura ×2','Hall A/B de cada motor','Sincroniza A y B, cuenta ×4 y copia la cuenta en cada tick','<code>CUENTA</code>, <code>CUENTA_LATCH</code>, <code>ERRORES</code>'],
+['ticks_100hz','Interna','Base de tiempo del ICD; interrumpe al PS cada 10 ms','<code>TICKS</code>, <code>SUBTICKS</code> (µs)'],
+['pwm_motores','MDD10A: PWM + DIR ×2','PWM de 20 kHz con signo; el signo pone DIR','<code>DUTY_R</code>, <code>DUTY_L</code> (±1000 = ±100 %)'],
+['pwm_servo','Servo S3102','Pulso de 50 Hz','<code>PULSO_US</code> (1000–2000)'],
+['EMIO · I²C0','INA226','El I²C duro del PS sacado a un Pmod; no usa AXI','Driver <code>XIicPs</code>']];
+document.getElementById('tb').innerHTML=T.map(r=>`<tr>${r.map((c,i)=>`<td data-l="${['Bloque','Conecta con','Qué hace','Registros'][i]}">${i==0?'<b>'+c+'</b>':c}</td>`).join('')}</tr>`).join('');
+document.getElementById('lp').innerHTML=P.map(([t,u])=>`<li><span><b>${esc(t)}:</b> ${esc(u)}</span></li>`).join('');
+}
+</script>
+</body></html>

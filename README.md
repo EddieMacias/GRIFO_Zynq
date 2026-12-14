@@ -15,6 +15,7 @@ La estación de tierra GRIFO está en otro repositorio (`GCS_prototipo`). Los do
 | `vitis/src/` | Código C del PS (parsers, FSM de modo, control, MAVLink) |
 | `matlab/` | Modelos de Simulink y el código generado |
 | `scripts/` | Scripts Tcl para recrear el proyecto |
+| `docs/` | Diagrama de bloques propuesto (`diagrama_bloques.html`, se abre con doble clic) |
 | `mavlink/` | Copia de la librería MAVLink, `grifo.xml` y `estado_ugv.h` (no editar aquí) |
 
 **Solo se suben fuentes.** Los temporales de Vivado y Vitis (`.runs`, `.cache`, `.Xil`, logs, compilados…) los excluye `.gitignore`: pesan mucho y se regeneran al compilar.
