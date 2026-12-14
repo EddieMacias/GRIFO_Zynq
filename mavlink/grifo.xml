@@ -1,0 +1,346 @@
+<?xml version="1.0"?>
+<!--
+  Dialecto MAVLink de GRIFO (Gestión Robótica Integrada de Flotas Operativas tierra-aire).
+
+  Incluye common.xml: casi todo viaja en mensajes ESTÁNDAR (posición, actitud, batería,
+  misión, parámetros, comandos). Aquí solo se definen los mensajes que MAVLink no tiene.
+
+  Requiere MAVLink 2 (los IDs > 255 no existen en MAVLink 1).
+  Rango propio: mensajes 42500-42520 (comprobado libre en los 19 dialectos oficiales).
+  Ver ICD_GRIFO.md para frecuencias, direcciones y el uso de cada mensaje por pestaña.
+
+  Base de tiempo: contador de ticks de la PL a 100 Hz. La Zynq captura su valor al armar cada
+  mensaje (ticks/subticks en los mensajes propios; time_boot_ms = ticks × 10 en todos).
+
+  MENSAJES ESTÁNDAR que también usa GRIFO (vienen de common.xml / minimal.xml, no se redefinen aquí):
+    HEARTBEAT (id 0) ............ 1 Hz SIEMPRE, en los dos sentidos e independiente de todo lo demás:
+                                    UGV → GRIFO : type=10 (rover), autopilot=0, base_mode (armado +128),
+                                                  custom_mode=GRIFO_MODE, system_status=MAV_STATE.
+                                    GRIFO → UGV : type=6 (GCS), autopilot=8. Sin él 2 s en AUTO/TUNING → HOLD.
+                                    RPi4 → Zynq : type=18 (onboard), solo por la UART interna.
+                                  En C: mavlink_msg_heartbeat_pack(). GRIFO muestra "Sin enlace" a los 3 s.
+    SYS_STATUS 1 Hz · GPS_RAW_INT 1 Hz · ATTITUDE 5 Hz · GLOBAL_POSITION_INT 5 Hz · SERVO_OUTPUT_RAW 1 Hz
+    MISSION_CURRENT 1 Hz · NAV_CONTROLLER_OUTPUT 1 Hz · RC_CHANNELS 1 Hz · VFR_HUD 1 Hz · TIMESYNC 0.2 Hz
+    PARAM_*, MISSION_*, COMMAND_LONG/ACK, STATUSTEXT: por evento.   (Ver ICD_GRIFO.md, sección 2b.)
+
+  Para generar las librerías:  ./generar_mavlink.sh
+-->
+<mavlink>
+  <include>common.xml</include>
+  <version>1</version>
+  <dialect>0</dialect>
+
+  <enums>
+    <enum name="GRIFO_MODE">
+      <description>Modos del vehículo. Van en HEARTBEAT.custom_mode y se cambian con MAV_CMD_DO_SET_MODE (param1 = MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, param2 = GRIFO_MODE).</description>
+      <entry value="0" name="GRIFO_MODE_MANUAL">
+        <description>Manual: la radio Futaba manda (la FSM de modo del PS lee el interruptor de CH5).</description>
+      </entry>
+      <entry value="1" name="GRIFO_MODE_HOLD">
+        <description>Detenido (UGV) o mantener posición (UAV).</description>
+      </entry>
+      <entry value="2" name="GRIFO_MODE_AUTO">
+        <description>Sigue la misión cargada.</description>
+      </entry>
+      <entry value="3" name="GRIFO_MODE_RTL">
+        <description>Vuelve a Home.</description>
+      </entry>
+      <entry value="4" name="GRIFO_MODE_TUNING">
+        <description>Sintonización: bypass del guiado. Los controladores siguen la consigna de GRIFO_TUNING_SETPOINT. Solo con las ganancias desbloqueadas (GRIFO_GAIN_LOCK_STATE_UNLOCKED). La radio Futaba (PL) siempre puede tomar el control.</description>
+      </entry>
+    </enum>
+
+    <enum name="GRIFO_UGV_SENSOR">
+      <description>Bit de cada sensor del UGV en el byte SENSOR STATUS (GRIFO_SENSOR_HEALTH.status y .present) y posición en los arreglos frames_ok / frames_err.</description>
+      <entry value="0" name="GRIFO_UGV_SENSOR_XBEE"><description>Recepción de datos del XBee (paquetes MAVLink válidos de la GCS).</description></entry>
+      <entry value="1" name="GRIFO_UGV_SENSOR_GPS"><description>Recepción UART del GPS u-blox M9N (frases NMEA válidas).</description></entry>
+      <entry value="2" name="GRIFO_UGV_SENSOR_IMU"><description>Recepción UART de la IMU BNO085 (tramas válidas).</description></entry>
+      <entry value="3" name="GRIFO_UGV_SENSOR_RC"><description>Recepción del canal de modo de la radio Futaba (PWM medido en la PL, sin failsafe).</description></entry>
+      <entry value="4" name="GRIFO_UGV_SENSOR_DGPS"><description>Recepción UART del DGPS u-blox ZED-F9P (RTK). Opcional.</description></entry>
+      <entry value="5" name="GRIFO_UGV_SENSOR_RPI"><description>Recepción UART de la Raspberry Pi 4 (HEARTBEAT MAVLink).</description></entry>
+      <entry value="6" name="GRIFO_UGV_SENSOR_ENC_R"><description>Recepción de datos del encoder de la rueda derecha (PL).</description></entry>
+      <entry value="7" name="GRIFO_UGV_SENSOR_ENC_L"><description>Recepción de datos del encoder de la rueda izquierda (PL).</description></entry>
+    </enum>
+
+    <enum name="GRIFO_UAV_SENSOR">
+      <description>Bit de cada sensor del Quadcopter en el byte SENSOR STATUS y posición en frames_ok / frames_err (mismo orden que el UGV en los bits 0-4).</description>
+      <entry value="0" name="GRIFO_UAV_SENSOR_XBEE"><description>Recepción de datos del XBee.</description></entry>
+      <entry value="1" name="GRIFO_UAV_SENSOR_GPS"><description>GPS u-blox M9N (UART).</description></entry>
+      <entry value="2" name="GRIFO_UAV_SENSOR_IMU"><description>IMU BNO085 (UART).</description></entry>
+      <entry value="3" name="GRIFO_UAV_SENSOR_RC"><description>Radio Futaba (PWM por canal en la PL).</description></entry>
+      <entry value="4" name="GRIFO_UAV_SENSOR_DGPS"><description>DGPS u-blox ZED-F9P (RTK). Opcional.</description></entry>
+      <entry value="5" name="GRIFO_UAV_SENSOR_BARO"><description>Barómetro (I2C).</description></entry>
+    </enum>
+
+    <enum name="GRIFO_GNSS_SOURCE">
+      <description>Receptor GNSS que usa la navegación del vehículo (lo decide la Zynq).</description>
+      <entry value="0" name="GRIFO_GNSS_SOURCE_NONE"><description>Ninguno: sin posición válida.</description></entry>
+      <entry value="1" name="GRIFO_GNSS_SOURCE_GPS1"><description>GPS1: u-blox M9N (GPS_RAW_INT).</description></entry>
+      <entry value="2" name="GRIFO_GNSS_SOURCE_GPS2"><description>GPS2: u-blox ZED-F9P con RTK (GPS2_RAW).</description></entry>
+    </enum>
+
+    <enum name="GRIFO_GAIN_LOCK_ACTION">
+      <description>Qué pide la GCS en GRIFO_GAIN_LOCK.</description>
+      <entry value="0" name="GRIFO_GAIN_LOCK_ACTION_QUERY"><description>Solo consultar el estado (responde GRIFO_GAIN_LOCK_STATUS).</description></entry>
+      <entry value="1" name="GRIFO_GAIN_LOCK_ACTION_LOCK"><description>Bloquear: el vehículo guarda el CRC y deja de aceptar cambios de ganancias.</description></entry>
+      <entry value="2" name="GRIFO_GAIN_LOCK_ACTION_UNLOCK"><description>Desbloquear para sintonizar (modo sintonización). Solo con el vehículo desarmado.</description></entry>
+    </enum>
+
+    <enum name="GRIFO_GAIN_LOCK_STATE">
+      <description>Estado de las ganancias en el vehículo.</description>
+      <entry value="0" name="GRIFO_GAIN_LOCK_STATE_UNLOCKED"><description>Modo sintonización: acepta PARAM_SET de ganancias. No permite modo AUTO.</description></entry>
+      <entry value="1" name="GRIFO_GAIN_LOCK_STATE_LOCKED"><description>Bloqueadas y el CRC de las ganancias actuales coincide con el guardado.</description></entry>
+      <entry value="2" name="GRIFO_GAIN_LOCK_STATE_CRC_MISMATCH"><description>Bloqueadas, pero el CRC actual no coincide (memoria corrupta o cambio no autorizado). No permite armar.</description></entry>
+    </enum>
+
+    <enum name="GRIFO_TELEMETRY_PROFILE">
+      <description>Valor del parámetro TELEMPROFILE: qué mensajes y a qué frecuencia envía el vehículo (tabla en ICD_GRIFO.md).</description>
+      <entry value="0" name="GRIFO_TELEMETRY_PROFILE_MINIMO"><description>Solo lo crítico: enlace malo o larga distancia.</description></entry>
+      <entry value="1" name="GRIFO_TELEMETRY_PROFILE_NORMAL"><description>Operación normal.</description></entry>
+      <entry value="2" name="GRIFO_TELEMETRY_PROFILE_AJUSTE_MESA"><description>Sintonización en banco, vehículo cerca: señales de control a alta frecuencia.</description></entry>
+    </enum>
+    <enum name="GRIFO_TUNING_LOOP">
+      <description>Lazo de control al que va la consigna de GRIFO_TUNING_SETPOINT (bypass del guiado).</description>
+      <entry value="0" name="GRIFO_TUNING_LOOP_UGV_WHEEL_LEFT"><description>UGV: velocidad de la rueda izquierda (m/s). La derecha queda a 0.</description></entry>
+      <entry value="1" name="GRIFO_TUNING_LOOP_UGV_WHEEL_RIGHT"><description>UGV: velocidad de la rueda derecha (m/s). La izquierda queda a 0.</description></entry>
+      <entry value="2" name="GRIFO_TUNING_LOOP_UGV_SPEED"><description>UGV: las dos ruedas con la misma consigna (m/s). Dirección recta (servo al centro + BIAS).</description></entry>
+      <entry value="3" name="GRIFO_TUNING_LOOP_UGV_STEERING"><description>UGV: control de dirección. La variable la fija el parámetro DIRVARIABLE (0 rumbo fusionado IMU + GPS en grados, relativo al rumbo al empezar, 1 velocidad de guiñada en deg/s, 2 ángulo de las ruedas en grados). La velocidad de avance va en aux.</description></entry>
+      <entry value="10" name="GRIFO_TUNING_LOOP_UAV_RATE_ROLL"><description>Quad: velocidad angular de roll (deg/s).</description></entry>
+      <entry value="11" name="GRIFO_TUNING_LOOP_UAV_RATE_PITCH"><description>Quad: velocidad angular de pitch (deg/s).</description></entry>
+      <entry value="12" name="GRIFO_TUNING_LOOP_UAV_RATE_YAW"><description>Quad: velocidad angular de yaw (deg/s).</description></entry>
+      <entry value="13" name="GRIFO_TUNING_LOOP_UAV_ANGLE_ROLL"><description>Quad: ángulo de roll (deg), con su lazo de rate.</description></entry>
+      <entry value="14" name="GRIFO_TUNING_LOOP_UAV_ANGLE_PITCH"><description>Quad: ángulo de pitch (deg), con su lazo de rate.</description></entry>
+      <entry value="15" name="GRIFO_TUNING_LOOP_UAV_ANGLE_YAW"><description>Quad: ángulo de yaw (deg) relativo al de inicio, con su lazo de rate.</description></entry>
+      <entry value="255" name="GRIFO_TUNING_LOOP_NONE"><description>Fin del bypass: los controladores vuelven a la consigna del guiado (o a cero en HOLD). Lo envía la PARADA.</description></entry>
+    </enum>
+
+    <enum name="GRIFO_TUNING_STATE">
+      <description>Estado del bypass de sintonización en el vehículo.</description>
+      <entry value="0" name="GRIFO_TUNING_STATE_IDLE"><description>Sin bypass.</description></entry>
+      <entry value="1" name="GRIFO_TUNING_STATE_ACTIVE"><description>Bypass activo: los controladores siguen la consigna de GRIFO.</description></entry>
+      <entry value="2" name="GRIFO_TUNING_STATE_STOPPED_WATCHDOG"><description>Detenido: no llegó una consigna nueva en 3 periodos de la tasa de telemetría.</description></entry>
+      <entry value="3" name="GRIFO_TUNING_STATE_STOPPED_RC"><description>Detenido: el piloto tomó el control con la radio Futaba.</description></entry>
+      <entry value="4" name="GRIFO_TUNING_STATE_REJECTED"><description>Rechazado: no está en GRIFO_MODE_TUNING, las ganancias están bloqueadas o la consigna está fuera de los límites (ver STATUSTEXT).</description></entry>
+    </enum>
+    <enum name="GRIFO_REF_SOURCE">
+      <description>Origen de las referencias del controlador del UGV.</description>
+      <entry value="0" name="GRIFO_REF_SOURCE_NONE"><description>Sin referencias (HOLD: v_ref = 0, dirección al centro).</description></entry>
+      <entry value="1" name="GRIFO_REF_SOURCE_GUIDANCE"><description>Guiado de la misión (AUTO o RTL).</description></entry>
+      <entry value="2" name="GRIFO_REF_SOURCE_RC"><description>Radio Futaba (MANUAL).</description></entry>
+      <entry value="3" name="GRIFO_REF_SOURCE_TUNING"><description>Consignas de GRIFO (TUNING, bypass del guiado).</description></entry>
+    </enum>
+    <enum name="GRIFO_CONFIG_RESULT">
+      <description>Resultado en el eco de UGV_CONFIG_PLATFORM / QUADROTOR_CONFIG_PLATFORM (vehículo → GCS).</description>
+      <entry value="0" name="GRIFO_CONFIG_RESULT_ACCEPTED"><description>Configuración aplicada y guardada: los campos son los que quedaron.</description></entry>
+      <entry value="1" name="GRIFO_CONFIG_RESULT_REJECTED_RANGE"><description>Rechazada: algún valor fuera de rango (ver STATUSTEXT). Los campos son la configuración ANTERIOR.</description></entry>
+      <entry value="2" name="GRIFO_CONFIG_RESULT_REJECTED_STATE"><description>Rechazada: el vehículo no está en HOLD y desarmado. Los campos son la configuración ANTERIOR.</description></entry>
+      <entry value="3" name="GRIFO_CONFIG_RESULT_REPORT"><description>Respuesta a MAV_CMD_REQUEST_MESSAGE: configuración actual, sin cambios. En GCS → vehículo, la GCS pone 3 y el valor se ignora.</description></entry>
+    </enum>
+
+    <enum name="GRIFO_UGV_CONFIG_FLAGS" bitmask="true">
+      <description>Opciones on/off de UGV_CONFIG_PLATFORM.flags.</description>
+      <entry value="1" name="GRIFO_UGV_CONFIG_INVERT_SERVO"><description>Invertir el sentido del servo (INVERTIRSERVO).</description></entry>
+      <entry value="2" name="GRIFO_UGV_CONFIG_INVERT_MOTOR_L"><description>Invertir el motor (y encoder) izquierdo (INVERTIRMOTORIZQ).</description></entry>
+      <entry value="4" name="GRIFO_UGV_CONFIG_INVERT_MOTOR_R"><description>Invertir el motor (y encoder) derecho (INVERTIRMOTORDER).</description></entry>
+      <entry value="8" name="GRIFO_UGV_CONFIG_DIFFERENTIAL"><description>Diferencial electrónico encendido (DIFERENCIAL).</description></entry>
+      <entry value="16" name="GRIFO_UGV_CONFIG_MANUAL_PID"><description>MANUAL a través del PID de velocidad (MANUALPID = 1).</description></entry>
+    </enum>
+  </enums>
+
+  <messages>
+    <message id="42500" name="UGV_CONTROL_STATUS">
+      <description>Referencias (comandadas) y medidas del control del UGV, en el mismo instante: velocidad, rumbo, guiñada, ruedas, salidas de los PID y servo (pestañas Gráficas, Operación y Sintonización; también va al datalogger).</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint32_t" name="ticks">Contador de ticks de la PL a 100 Hz (suma 1 cada 10 ms desde el arranque), capturado al armar este mensaje.</field>
+      <field type="uint32_t" name="subticks">Valor del divisor de reloj dentro del tick actual (resolución 1/clk_hz), capturado junto con ticks.</field>
+      <field type="float" name="v_ref" units="m/s">Velocidad lineal de referencia.</field>
+      <field type="float" name="kappa_ref">Curvatura de referencia [1/m].</field>
+      <field type="float" name="delta_ref" units="deg">Ángulo de dirección de referencia.</field>
+      <field type="float" name="wl_ref" units="rad/s">Rueda izquierda: velocidad de referencia.</field>
+      <field type="float" name="wr_ref" units="rad/s">Rueda derecha: velocidad de referencia.</field>
+      <field type="float" name="wl" units="rad/s">Rueda izquierda: velocidad medida.</field>
+      <field type="float" name="wr" units="rad/s">Rueda derecha: velocidad medida.</field>
+      <field type="int16_t" name="u_l" units="d%">Salida del PID izquierdo.</field>
+      <field type="int16_t" name="u_r" units="d%">Salida del PID derecho.</field>
+      <field type="uint16_t" name="servo_pwm" units="us">PWM enviado al servo de dirección.</field>
+      <field type="float" name="v" units="m/s">Velocidad lineal medida (media de las dos ruedas traseras), para compararla con v_ref en el mismo instante.</field>
+      <field type="float" name="psi_ref" units="deg">Rumbo (heading) de referencia, 0..360, NED (0 = norte, horario). Del guiado en AUTO; de GRIFO en TUNING.</field>
+      <field type="float" name="psi" units="deg">Rumbo medido: el FUSIONADO IMU + GPS, 0..360, NED.</field>
+      <field type="float" name="r_ref" units="deg/s">Velocidad de guiñada de referencia (lazo interno de la cascada; 0 si no se usa).</field>
+      <field type="float" name="r" units="deg/s">Velocidad de guiñada medida (giróscopo, sin sesgo; 0 en la fase UART-RVC).</field>
+      <field type="uint8_t" name="ref_source" enum="GRIFO_REF_SOURCE">De dónde salen las referencias en este instante.</field>
+    </message>
+
+    <message id="42501" name="GRIFO_TIME_SYNC">
+      <description>Hora UTC del pulso PPS del GPS y tick/subtick de la FPGA capturados en ese pulso. Permite alinear GCS, datalogger y vehículo. 1 Hz. Sin PPS: hora UTC de la época NMEA, tick capturado en el $ de su primera frase y clk_hz = 0 (ver ICD 10.1).</description>
+      <field type="uint64_t" name="time_unix_usec" units="us">Hora UTC del pulso PPS (0 = sin fix).</field>
+      <field type="uint32_t" name="ticks_pps">Tick (100 Hz) capturado en el flanco del PPS.</field>
+      <field type="uint32_t" name="subticks_pps">Subtick (divisor de reloj dentro del tick) capturado en el flanco del PPS.</field>
+      <field type="uint32_t" name="clk_hz" units="Hz">Frecuencia real del reloj, medida entre dos PPS. 0 = sin PPS (referencia NMEA, ~20-60 ms de retraso).</field>
+    </message>
+
+    <message id="42502" name="GRIFO_SENSOR_HEALTH">
+      <description>System Health: byte SENSOR STATUS (bit n = sensor n recibiendo datos) y contadores de tramas por sensor. GRIFO también marca un sensor en rojo si su contador frames_ok no cambia durante su timeout. 5 Hz (1 Hz en el perfil MÍNIMO).</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint16_t[8]" name="frames_ok">Tramas válidas (checksum OK) por sensor. Índice = bit de GRIFO_UGV_SENSOR / GRIFO_UAV_SENSOR. Encoders: ticks de 10 ms con datos válidos. Dan la vuelta en 65535.</field>
+      <field type="uint16_t[8]" name="frames_err">Tramas con error (checksum, formato; encoders: errores de cuadratura) por sensor. Dan la vuelta en 65535.</field>
+      <field type="uint8_t" name="present" display="bitmask">INSTALADOS: bit n = 1 si el sensor n está instalado en este vehículo.</field>
+      <field type="uint8_t" name="status" display="bitmask">SENSOR STATUS: bit n = 1 si el sensor n recibió datos válidos dentro de su timeout (lo decide la Zynq).</field>
+    </message>
+
+    <message id="42503" name="GRIFO_GAIN_LOCK">
+      <description>GCS → vehículo: bloquear, desbloquear o consultar las ganancias. El vehículo responde SIEMPRE con GRIFO_GAIN_LOCK_STATUS (eco).</description>
+      <field type="uint8_t" name="target_system">ID de sistema del vehículo.</field>
+      <field type="uint8_t" name="target_component">ID de componente del vehículo.</field>
+      <field type="uint8_t" name="action" enum="GRIFO_GAIN_LOCK_ACTION">Qué se pide.</field>
+      <field type="uint32_t" name="crc32">CRC-32 de las ganancias que la GCS validó (ver ICD: cómo se calcula). 0 en QUERY/UNLOCK.</field>
+      <field type="char[16]" name="platform_id">Identificador de la plataforma, p. ej. GRIFO-Q1.</field>
+    </message>
+
+    <message id="42504" name="GRIFO_GAIN_LOCK_STATUS">
+      <description>Vehículo → GCS: estado de las ganancias. Respuesta a cada GRIFO_GAIN_LOCK, cuando cambia y a 1 Hz.</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint8_t" name="state" enum="GRIFO_GAIN_LOCK_STATE">Estado actual.</field>
+      <field type="uint32_t" name="crc32_locked">CRC-32 guardado al bloquear.</field>
+      <field type="uint32_t" name="crc32_current">CRC-32 de las ganancias que el vehículo tiene AHORA en memoria.</field>
+      <field type="char[16]" name="platform_id">Identificador de la plataforma guardado al bloquear.</field>
+    </message>
+
+    <message id="42505" name="GRIFO_LINK_STATS">
+      <description>Vehículo → GCS: calidad del enlace vista desde el vehículo (la GCS solo puede medir la bajada; esto mide la subida y la UART). 1 Hz.</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint32_t" name="rx_packets">Paquetes MAVLink válidos recibidos de la GCS.</field>
+      <field type="uint32_t" name="rx_lost">Paquetes perdidos de la GCS (saltos en el número de secuencia).</field>
+      <field type="uint16_t" name="rx_crc_errors">Paquetes descartados por CRC incorrecto.</field>
+      <field type="uint16_t" name="uart_overruns">Desbordes del FIFO de la UART del datalink.</field>
+      <field type="uint16_t" name="tx_dropped">Mensajes que el vehículo no pudo enviar (buffer de salida lleno).</field>
+      <field type="uint8_t" name="tx_buffer_peak" units="%">Ocupación máxima del buffer de salida en el último segundo.</field>
+    </message>
+
+    <message id="42506" name="UAV_ATTITUDE_CONTROL_STATUS">
+      <description>Referencias y salidas del control de actitud del Quadcopter (lazo externo de ángulo y lazo interno de velocidad angular). Para la pestaña Gráficas y la sintonización. Ejes: 0 = roll, 1 = pitch, 2 = yaw (FRD).</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint32_t" name="ticks">Contador de ticks de la PL a 100 Hz (suma 1 cada 10 ms desde el arranque), capturado al armar este mensaje.</field>
+      <field type="uint32_t" name="subticks">Valor del divisor de reloj dentro del tick actual (resolución 1/clk_hz), capturado junto con ticks.</field>
+      <field type="float[3]" name="att_ref" units="rad">Ángulo de referencia (roll, pitch, yaw).</field>
+      <field type="float[3]" name="rate_ref" units="rad/s">Velocidad angular de referencia (salida del lazo de ángulo).</field>
+      <field type="float[3]" name="rate" units="rad/s">Velocidad angular medida.</field>
+      <field type="float[3]" name="u">Salida del PID de velocidad angular, normalizada -1..1.</field>
+    </message>
+
+    <message id="42507" name="GRIFO_GNSS_SELECT">
+      <description>Vehículo → GCS: qué receptor GNSS usa la navegación y cuánto difieren las dos posiciones (M9N y ZED-F9P). 1 Hz.</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint8_t" name="source" enum="GRIFO_GNSS_SOURCE">Receptor en uso para navegar.</field>
+      <field type="uint32_t" name="discrepancy_cm" units="cm">Distancia horizontal entre las posiciones de GPS1 y GPS2, ya corregida por la separación de las antenas. UINT32_MAX = no disponible.</field>
+    </message>
+    <message id="42508" name="GRIFO_TUNING_SETPOINT">
+      <description>GCS → vehículo: consigna para un lazo de control, saltándose el guiado (sintonización). Se envía a la tasa de la telemetría (5 Hz o 1 Hz); el vehículo la RETIENE hasta la siguiente. Si no llega una nueva en 3 periodos, el vehículo para (watchdog). El vehículo recorta la consigna a sus límites (VELMAX, ANGULOMAX...).</description>
+      <field type="uint8_t" name="target_system">ID de sistema del vehículo.</field>
+      <field type="uint8_t" name="target_component">ID de componente del vehículo.</field>
+      <field type="uint16_t" name="test_id">Número de prueba de GRIFO (1..65535). El vehículo lo escribe en el log de la SD para encontrar la prueba después.</field>
+      <field type="uint16_t" name="seq">Contador de consignas dentro de la prueba (para detectar pérdidas).</field>
+      <field type="uint8_t" name="loop" enum="GRIFO_TUNING_LOOP">Lazo que recibe la consigna (255 = fin del bypass).</field>
+      <field type="float" name="reference">Consigna, en las unidades del lazo (m/s, deg o deg/s).</field>
+      <field type="float" name="aux" units="m/s">Velocidad de avance durante las pruebas de dirección del UGV (rumbo / guiñada). 0 en los demás lazos.</field>
+    </message>
+
+    <message id="42509" name="GRIFO_TUNING_STATUS">
+      <description>Vehículo → GCS: respuesta del lazo en prueba. A la tasa de la telemetría mientras el modo es GRIFO_MODE_TUNING (y una vez al salir). El log de la SD guarda lo mismo a 100 Hz.</description>
+      <field type="uint32_t" name="time_boot_ms" units="ms">Tiempo desde el arranque.</field>
+      <field type="uint32_t" name="ticks">Contador de ticks de la PL a 100 Hz, capturado al armar este mensaje.</field>
+      <field type="uint16_t" name="test_id">test_id de la última consigna aplicada.</field>
+      <field type="uint16_t" name="seq">seq de la última consigna aplicada (eco: confirma que llegó).</field>
+      <field type="uint8_t" name="loop" enum="GRIFO_TUNING_LOOP">Lazo en prueba.</field>
+      <field type="uint8_t" name="state" enum="GRIFO_TUNING_STATE">Estado del bypass.</field>
+      <field type="float" name="reference">Consigna que está aplicando el controlador (ya recortada a los límites).</field>
+      <field type="float" name="measured">Variable medida (rueda izquierda en GRIFO_TUNING_LOOP_UGV_SPEED; rumbo FUSIONADO IMU + GPS en UGV_STEERING con DIRVARIABLE = 0).</field>
+      <field type="float" name="measured2">Rueda derecha en GRIFO_TUNING_LOOP_UGV_SPEED; igual que measured en los demás lazos.</field>
+      <field type="float" name="output">Salida del PID (UGV ruedas: % PWM; dirección: grados de rueda; quad: -1..1). PID izquierdo en UGV_SPEED.</field>
+      <field type="float" name="output2">PID derecho en GRIFO_TUNING_LOOP_UGV_SPEED; igual que output en los demás lazos.</field>
+    </message>
+
+    <message id="42510" name="UGV_CONFIG_GEOMETRY">
+      <description>Configuración UGV, bloque 1 de 4: geometría y cinemática (Ackermann). Con eco: GCS → vehículo para aplicar (solo en HOLD y desarmado; todo o nada dentro del bloque); vehículo → GCS como eco con lo que quedó guardado y el resultado, o como respuesta a MAV_CMD_REQUEST_MESSAGE (param1 = 42510). Los mismos valores existen como parámetros sueltos (sección 7 del ICD).</description>
+      <field type="uint8_t" name="target_system">Destino: ID de sistema (vehículo, o 255 = GCS en el eco).</field>
+      <field type="uint8_t" name="target_component">Destino: ID de componente.</field>
+      <field type="uint8_t" name="result" enum="GRIFO_CONFIG_RESULT">Solo en el eco. La GCS envía 3 (se ignora).</field>
+      <field type="uint16_t" name="largo" units="mm">Largo total (LARGO).</field>
+      <field type="uint16_t" name="ancho" units="mm">Ancho total (ANCHO).</field>
+      <field type="uint16_t" name="alto" units="mm">Alto total (ALTO).</field>
+      <field type="float" name="radio_rueda" units="m">Radio de las ruedas de tracción (RADIORUEDA).</field>
+      <field type="float" name="batalla" units="m">Batalla: distancia entre ejes (BATALLA).</field>
+      <field type="float" name="via" units="m">Ancho de vía trasero (VIA).</field>
+      <field type="uint32_t" name="encoder_cpr">Pulsos por vuelta del eje del motor, por canal (ENCODERCPR).</field>
+      <field type="float" name="reduccion">Reducción motor:rueda (REDUCCION).</field>
+    </message>
+    <message id="42512" name="UGV_CONFIG_STEERING">
+      <description>Configuración UGV, bloque 2 de 4: dirección (servo). Con eco: GCS → vehículo para aplicar (solo en HOLD y desarmado; todo o nada dentro del bloque); vehículo → GCS como eco con lo que quedó guardado y el resultado, o como respuesta a MAV_CMD_REQUEST_MESSAGE (param1 = 42512). Los mismos valores existen como parámetros sueltos (sección 7 del ICD).</description>
+      <field type="uint8_t" name="target_system">Destino: ID de sistema (vehículo, o 255 = GCS en el eco).</field>
+      <field type="uint8_t" name="target_component">Destino: ID de componente.</field>
+      <field type="uint8_t" name="result" enum="GRIFO_CONFIG_RESULT">Solo en el eco. La GCS envía 3 (se ignora).</field>
+      <field type="float" name="angulo_max" units="deg">Ángulo de dirección máximo que puede pedir el guiado (ANGULOMAX).</field>
+      <field type="float" name="angulo_izq" units="deg">Ángulo de las ruedas con PWMMIN (ANGIZQ).</field>
+      <field type="float" name="angulo_der" units="deg">Ángulo de las ruedas con PWMMAX (ANGDER).</field>
+      <field type="float" name="bias" units="deg">Trim de la dirección (BIAS).</field>
+      <field type="float" name="vel_servo" units="deg/s">Velocidad de giro del servo (VELSERVO).</field>
+      <field type="uint16_t" name="pwm_min" units="us">Pulso del servo a tope izquierdo (PWMMIN).</field>
+      <field type="uint16_t" name="pwm_centro" units="us">Pulso del servo recto (PWMCENTRO).</field>
+      <field type="uint16_t" name="pwm_max" units="us">Pulso del servo a tope derecho (PWMMAX).</field>
+      <field type="uint8_t" name="flags" enum="GRIFO_UGV_CONFIG_FLAGS" display="bitmask">Solo se usan los bits INVERT_SERVO; el resto va a 0.</field>
+    </message>
+    <message id="42513" name="UGV_CONFIG_DRIVE">
+      <description>Configuración UGV, bloque 3 de 4: tracción, límites y navegación. Con eco: GCS → vehículo para aplicar (solo en HOLD y desarmado; todo o nada dentro del bloque); vehículo → GCS como eco con lo que quedó guardado y el resultado, o como respuesta a MAV_CMD_REQUEST_MESSAGE (param1 = 42513). Los mismos valores existen como parámetros sueltos (sección 7 del ICD).</description>
+      <field type="uint8_t" name="target_system">Destino: ID de sistema (vehículo, o 255 = GCS en el eco).</field>
+      <field type="uint8_t" name="target_component">Destino: ID de componente.</field>
+      <field type="uint8_t" name="result" enum="GRIFO_CONFIG_RESULT">Solo en el eco. La GCS envía 3 (se ignora).</field>
+      <field type="float" name="vel_max" units="m/s">Velocidad máxima (VELMAX).</field>
+      <field type="float" name="acel_max" units="m/s/s">Aceleración máxima (ACELMAX).</field>
+      <field type="float" name="frenado_max" units="m/s/s">Frenado máximo (FRENADOMAX).</field>
+      <field type="float" name="vel_crucero" units="m/s">Velocidad de crucero en AUTO (VELCRUCERO).</field>
+      <field type="float" name="radio_wp" units="m">Radio de llegada al waypoint (RADIOWP).</field>
+      <field type="float" name="lookahead" units="m">Distancia de anticipación del guiado (LOOKAHEAD).</field>
+      <field type="float" name="declinacion" units="deg">Declinación magnética (DECLINACION).</field>
+      <field type="uint8_t" name="manual_max" units="%">PWM máximo en MANUAL directo (MANUALMAX).</field>
+      <field type="uint8_t" name="flags" enum="GRIFO_UGV_CONFIG_FLAGS" display="bitmask">Solo se usan los bits INVERT_MOTOR_L, INVERT_MOTOR_R, DIFFERENTIAL y MANUAL_PID; el resto va a 0.</field>
+    </message>
+    <message id="42514" name="UGV_CONFIG_SAFETY">
+      <description>Configuración UGV, bloque 4 de 4: failsafe y batería. Con eco: GCS → vehículo para aplicar (solo en HOLD y desarmado; todo o nada dentro del bloque); vehículo → GCS como eco con lo que quedó guardado y el resultado, o como respuesta a MAV_CMD_REQUEST_MESSAGE (param1 = 42514). Los mismos valores existen como parámetros sueltos (sección 7 del ICD).</description>
+      <field type="uint8_t" name="target_system">Destino: ID de sistema (vehículo, o 255 = GCS en el eco).</field>
+      <field type="uint8_t" name="target_component">Destino: ID de componente.</field>
+      <field type="uint8_t" name="result" enum="GRIFO_CONFIG_RESULT">Solo en el eco. La GCS envía 3 (se ignora).</field>
+      <field type="float" name="fs_datalink" units="s">Sin datalink → HOLD tras (FSDATALINK).</field>
+      <field type="float" name="fs_rc" units="s">Sin radio → acción tras (FSRC).</field>
+      <field type="uint8_t" name="celdas">Celdas de la batería: 0 = detectar al arrancar, 3 o 6 (CELDAS).</field>
+      <field type="uint16_t" name="capacidad" units="mAh">Capacidad de la batería (CAPACIDAD).</field>
+      <field type="float" name="vcelda_aviso" units="V">Aviso de batería, por celda (VCELDAAVISO).</field>
+      <field type="float" name="vcelda_crit" units="V">Batería crítica → volver a Home, por celda (VCELDACRIT).</field>
+      <field type="float" name="vcelda_hold" units="V">Protección → HOLD, por celda (VCELDAHOLD).</field>
+      <field type="float" name="motor_vnom" units="V">Voltaje nominal de los motores, compensación de voltaje (MOTORVNOM).</field>
+    </message>
+
+    <message id="42511" name="QUADROTOR_CONFIG_PLATFORM">
+      <description>Configuración completa de la plataforma Quadcopter en un solo paquete, con eco (igual que UGV_CONFIG_PLATFORM). MAV_CMD_REQUEST_MESSAGE param1 = 42511 para leerla.</description>
+      <field type="uint8_t" name="target_system">Destino: ID de sistema (vehículo, o 255 = GCS en el eco).</field>
+      <field type="uint8_t" name="target_component">Destino: ID de componente.</field>
+      <field type="uint8_t" name="result" enum="GRIFO_CONFIG_RESULT">Solo en el eco. La GCS envía 3 (se ignora).</field>
+      <field type="uint8_t" name="configuracion">0 = Quad X, 1 = Quad + (CONFIGUAV).</field>
+      <field type="float" name="masa" units="kg">Masa al despegue (MASAUAV).</field>
+      <field type="uint16_t" name="dist_motores" units="mm">Distancia entre motores en diagonal (DISTMOTORES).</field>
+      <field type="uint16_t" name="kv">Constante KV de los motores (KV).</field>
+      <field type="float" name="helice" units="in">Diámetro de la hélice (HELICE).</field>
+      <field type="uint16_t" name="empuje_max" units="g">Empuje máximo por motor (EMPUJEMAX).</field>
+      <field type="float" name="inclinacion_max" units="deg">Inclinación máxima (INCLINACIONMAX).</field>
+      <field type="float" name="vel_ascenso" units="m/s">Velocidad de ascenso (VELASCENSO).</field>
+      <field type="float" name="vel_descenso" units="m/s">Velocidad de descenso (VELDESCENSO).</field>
+      <field type="float" name="alt_max" units="m">Altura máxima (ALTMAX).</field>
+      <field type="float" name="fs_datalink" units="s">Sin datalink → acción tras (FSUAV).</field>
+      <field type="uint8_t" name="accion_fs">0 = RTL, 1 = aterrizar, 2 = mantener posición (ACCIONFS).</field>
+      <field type="uint8_t" name="celdas">Celdas de la batería: 0 = detectar, 3..6.</field>
+      <field type="uint16_t" name="capacidad" units="mAh">Capacidad de la batería.</field>
+      <field type="float" name="vcelda_aviso" units="V">Aviso de batería, por celda.</field>
+      <field type="float" name="vcelda_crit" units="V">Batería crítica → RTL, por celda.</field>
+      <field type="float" name="vcelda_hold" units="V">Protección → aterrizar, por celda.</field>
+    </message>
+  </messages>
+</mavlink>

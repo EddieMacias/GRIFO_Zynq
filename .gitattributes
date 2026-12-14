@@ -1,0 +1,9 @@
+# Windows guarda con CRLF; en el repositorio todo queda con LF.
+* text=auto
+*.tcl  text eol=lf
+*.sh   text eol=lf
+*.slx  binary
+*.mat  binary
+*.bit  binary
+*.xsa  binary
+*.xlsx binary

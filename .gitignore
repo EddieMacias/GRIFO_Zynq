@@ -1,0 +1,61 @@
+# ===== Vivado: temporales (se regeneran al compilar) =====
+.Xil/
+*.cache/
+*.runs/
+*.sim/
+*.hw/
+*.ip_user_files/
+*.gen/
+*.srcs/sources_1/bd/*/ip/
+*.srcs/sources_1/bd/*/ipshared/
+*.srcs/sources_1/bd/*/sim/
+*.srcs/sources_1/bd/*/synth/
+*.srcs/sources_1/bd/*/hdl/
+*.srcs/sources_1/bd/*/hw_handoff/
+*.jou
+*.log
+*.str
+*.backup.*
+*.wdb
+*.pb
+vivado_pid*.zip
+webtalk*
+usage_statistics_webtalk.*
+NA/
+
+# ===== Vitis: espacio de trabajo y compilados =====
+.metadata/
+.analytics
+_ide/
+**/Debug/
+**/Release/
+**/build/
+*.elf
+*.o
+*.d
+RemoteSystemsTempFiles/
+logs/
+
+# ===== Simulink / MATLAB: temporales =====
+slprj/
+*_ert_rtw/
+*_grt_rtw/
+*.slxc
+*.asv
+*.autosave
+*.mexw64
+
+# ===== Archivos grandes o generados (se suben solo si se quiere una versión concreta) =====
+*.bit
+*.xsa
+*.bin
+*.mcs
+
+# ===== Secretos: nunca a GitHub =====
+secretos.h
+**/secretos.h
+
+# ===== Sistema =====
+Thumbs.db
+desktop.ini
+.DS_Store
