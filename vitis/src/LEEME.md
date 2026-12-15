@@ -2,6 +2,8 @@
 
 Solo las fuentes (`.c` y `.h`), no el espacio de trabajo de Vitis. Por ejemplo:
 
+- **`ticks_grifo.h/.c`** (hecho): driver del planificador de interrupciones.
+- **`ejemplo_planificador.c`** (hecho): configura el GIC y reparte el trabajo por canal (100 Hz control, 10 Hz batería, 5 Hz y 1 Hz MAVLink).
 - `main.c`: bucle principal a 100 Hz.
 - `parser_gps.c`: NMEA del M9N (UART, 115200).
 - `parser_imu.c`: tramas UART-RVC de la BNO085.
