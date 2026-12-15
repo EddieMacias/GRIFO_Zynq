@@ -7,7 +7,7 @@ Un archivo por módulo, por ejemplo:
 - `pwm_servo.vhd`: pulso de 50 Hz y 1000–2000 µs para el servo, desde un registro del PS.
 - `lector_rc.vhd`: medida del ancho de pulso de CH1–CH6 de la R7008SB.
 - **`ticks_grifo.vhd`** (hecho y simulado): base de tiempo a 100 Hz y 8 canales de interrupción
-  (100, 50, 10, 5 y 1 Hz por defecto) con periodo y fase programables. Driver en `vitis/src/ticks_grifo.c`.
+  (100, 50, 10, 5 y 1 Hz por defecto) con periodo y fase programables. Driver en `sdk/src/ticks_grifo.c`.
 
 Los testbench van en `hdl/tb/`.
 
@@ -20,12 +20,25 @@ Los testbench van en `hdl/tb/`.
 Debe terminar con `RESULTADO: TODO CORRECTO`. En Vivado: añade los dos archivos, marca el testbench
 como *Simulation Source* y pulsa *Run Simulation*.
 
-## Añadir ticks_grifo al block design
+## Añadir ticks_grifo al block design (Vivado 2014.4)
 
-1. *Add Sources* → `ticks_grifo.vhd`.
-2. En el block design: clic derecho → *Add Module…* → `ticks_grifo`.
-3. *Run Connection Automation*: conecta `s_axi` al bus del PS (M_AXI_GP0), el reloj y el reset.
-4. `irq` → una entrada del `xlconcat` → `IRQ_F2P` del PS (activa *Fabric Interrupts* en el PS).
-   IRQ_F2P[0] es el ID 61 en el GIC.
-5. `tick_o` → la entrada de latch de los encoders.
-6. En el *Address Editor*, anota la dirección (por ejemplo `0x43C0_0000`) y ponla en `TG_BASE`.
+Vivado 2014.4 no tiene *Add Module* en el block design: un bloque propio con AXI se mete
+**empaquetándolo como IP** una vez.
+
+1. *Tools → Create and Package IP…* → *Package a specified directory* → elige una carpeta
+   que contenga solo `ticks_grifo.vhd` (por ejemplo `ip/ticks_grifo/`, copiando el archivo allí).
+2. En el *IP Packager*, pestaña *Ports and Interfaces*: Vivado reconoce solo `s_axi` como
+   AXI4-Lite y `s_axi_aclk` / `s_axi_aresetn` como reloj y reset (por eso se llaman así).
+   Si `irq` no sale como interrupción: clic derecho en el puerto → *Add Bus Interface…* →
+   tipo `interrupt`, y en *Port Mapping* asocia `INTERRUPT` con `irq`.
+3. Pestaña *Addressing and Memory*: si está vacía, *IP Addressing and Memory Wizard* → `s_axi`, rango 4K.
+4. *Review and Package → Package IP*.
+5. En tu proyecto: *Project Settings → IP → Repository Manager* → añade la carpeta `ip/` del repositorio.
+6. En el block design: *Add IP* → `ticks_grifo` → *Run Connection Automation* (bus `M_AXI_GP0`, reloj y reset).
+7. `irq` → una entrada del bloque *Concat* → `IRQ_F2P` del PS. En el PS: *Interrupts → Fabric Interrupts →
+   PL-PS Interrupt Ports → IRQ_F2P*. IRQ_F2P[0] es el ID 61 en el GIC.
+8. `tick_o` → la entrada de latch de los encoders.
+9. *Address Editor*: anota la dirección (por ejemplo `0x43C0_0000`). Al exportar al SDK,
+   `xparameters.h` la trae como `XPAR_TICKS_GRIFO_0_BASEADDR` (el driver la usa sola).
+
+Si cambias el VHDL: en el IP Packager, *Re-Package IP*, y en el proyecto *Report IP Status → Upgrade Selected*.

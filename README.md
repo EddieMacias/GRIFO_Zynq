@@ -2,6 +2,8 @@
 
 Firmware de la **Zybo Zynq** del UGV del proyecto GRIFO: la lógica programable (PL) y el código C del procesador (PS).
 
+**Herramientas:** Vivado 2014.4 y Xilinx SDK 2014.4 (bare-metal, *standalone*).
+
 La estación de tierra GRIFO está en otro repositorio (`GCS_prototipo`). Los dos hablan **MAVLink 2** con el dialecto `grifo.xml`, por el XBee.
 
 ## Carpetas
@@ -12,13 +14,13 @@ La estación de tierra GRIFO está en otro repositorio (`GCS_prototipo`). Los do
 | `constraints/` | `.xdc` de la Zybo |
 | `bd/` | Diseño de bloques exportado como `.tcl` |
 | `ip/` | IP cores propios empaquetados |
-| `vitis/src/` | Código C del PS (parsers, FSM de modo, control, MAVLink) |
+| `sdk/src/` | Código C del PS para el Xilinx SDK (parsers, FSM de modo, control, MAVLink) |
 | `matlab/` | Modelos de Simulink y el código generado |
 | `scripts/` | Scripts Tcl para recrear el proyecto |
 | `docs/` | Diagrama de bloques propuesto (`diagrama_bloques.html`, se abre con doble clic) |
 | `mavlink/` | Copia de la librería MAVLink, `grifo.xml` y `estado_ugv.h` (no editar aquí) |
 
-**Solo se suben fuentes.** Los temporales de Vivado y Vitis (`.runs`, `.cache`, `.Xil`, logs, compilados…) los excluye `.gitignore`: pesan mucho y se regeneran al compilar.
+**Solo se suben fuentes.** Los temporales de Vivado y del SDK (`.runs`, `.cache`, `.Xil`, logs, compilados…) los excluye `.gitignore`: pesan mucho y se regeneran al compilar.
 
 ## Primera vez en Windows 11
 

@@ -39,8 +39,9 @@ static void enviar_mavlink_1hz(void)   { }
 /* ------------------------------------------------------------------ */
 static void isr_ticks(void *p)
 {
+    uint32_t nuevos;
     (void)p;
-    uint32_t nuevos = tg_atender();
+    nuevos = tg_atender();
     if (nuevos & g_eventos & TG_EV_100HZ)
         g_atrasos++;                     /* el bucle de 100 Hz va tarde */
     g_eventos |= nuevos;
@@ -48,12 +49,13 @@ static void isr_ticks(void *p)
 
 static int configurar_interrupciones(void)
 {
-    /* Vitis clásico (2023.1 o anterior): XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID).
-     * Vitis Unified (2023.2 o posterior): XScuGic_LookupConfig(XPAR_XSCUGIC_0_BASEADDR). */
+    XScuGic_Config *cfg;
+    /* SDK 2014.4 (y Vitis hasta 2023.1): XPAR_SCUGIC_SINGLE_DEVICE_ID.
+     * Vitis Unified 2023.2 o posterior: XPAR_XSCUGIC_0_BASEADDR. */
 #ifdef XPAR_SCUGIC_SINGLE_DEVICE_ID
-    XScuGic_Config *cfg = XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID);
+    cfg = XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID);
 #else
-    XScuGic_Config *cfg = XScuGic_LookupConfig(XPAR_XSCUGIC_0_BASEADDR);
+    cfg = XScuGic_LookupConfig(XPAR_XSCUGIC_0_BASEADDR);
 #endif
     if (cfg == NULL) return -1;
     if (XScuGic_CfgInitialize(&gic, cfg, cfg->CpuBaseAddress) != XST_SUCCESS) return -1;
@@ -72,13 +74,15 @@ static int configurar_interrupciones(void)
 
 int main(void)
 {
+    uint32_t ev;
+
     if (configurar_interrupciones() != 0) return -1;
     if (tg_iniciar() != 0)               return -2;   /* revisa TG_BASE */
 
     for (;;) {
         /* Copia y borra los eventos sin que la interrupción se cuele a mitad. */
         Xil_ExceptionDisable();
-        uint32_t ev = g_eventos;
+        ev = g_eventos;
         g_eventos = 0;
         Xil_ExceptionEnable();
 

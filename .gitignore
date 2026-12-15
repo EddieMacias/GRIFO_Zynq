@@ -23,7 +23,12 @@ webtalk*
 usage_statistics_webtalk.*
 NA/
 
-# ===== Vitis: espacio de trabajo y compilados =====
+# ===== Xilinx SDK 2014.4: espacio de trabajo y compilados =====
+*_bsp/
+*_hw_platform*/
+*.sdk/
+*.hdf
+*.sysdef
 .metadata/
 .analytics
 _ide/

@@ -2,11 +2,14 @@
 #include "ticks_grifo.h"
 #include "xil_io.h"
 
-#define LEE(r)      Xil_In32((UINTPTR)(TG_BASE + (r)))
-#define ESCRIBE(r,v) Xil_Out32((UINTPTR)(TG_BASE + (r)), (uint32_t)(v))
+/* u32: así compila con el SDK 2014.4 (no tiene UINTPTR) y con versiones nuevas. */
+#define LEE(r)       Xil_In32((u32)(TG_BASE + (r)))
+#define ESCRIBE(r,v) Xil_Out32((u32)(TG_BASE + (r)), (u32)(v))
 
 int tg_iniciar(void)
 {
+    int n;
+
     if (LEE(TG_ID) != TG_ID_ESPERADO)
         return -1;                       /* dirección mal puesta o bloque sin reloj */
 
@@ -16,7 +19,7 @@ int tg_iniciar(void)
     tg_canal(TG_CH_10HZ,   10, 3);       /* fases distintas: 10, 5 y 1 Hz nunca caen juntos */
     tg_canal(TG_CH_5HZ,    20, 5);
     tg_canal(TG_CH_1HZ,   100, 7);
-    for (int n = 5; n < 8; n++)
+    for (n = 5; n < 8; n++)
         tg_canal(n, 0, 0);
 
     ESCRIBE(TG_CTRL, 0x3);               /* marcha + reinicio de contadores */

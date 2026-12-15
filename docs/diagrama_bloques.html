@@ -55,7 +55,7 @@ ol.loop b{font-weight:600}
   <div class="top">
     <div>
       <h1>Diagrama de bloques de la Zynq</h1>
-      <p class="lead">La PL lee los sensores y genera las señales; el PS ejecuta el bucle de 100 Hz, decide y habla MAVLink con GRIFO. Es una propuesta para tu block design de Vivado.</p>
+      <p class="lead">La PL lee los sensores y genera las señales; el PS ejecuta el bucle de 100 Hz, decide y habla MAVLink con GRIFO. Es una propuesta para tu block design de Vivado 2014.4, con el código del PS en el Xilinx SDK.</p>
     </div>
     <div class="figs">
       <div class="fg"><b>5</b><span>AXI UART Lite (1 futura)</span></div>
@@ -95,7 +95,7 @@ ol.loop b{font-weight:600}
       <div><b>IMU en fase 2 (3 Mbaud):</b> con UART Lite a 100 MHz sale un 4 % de error. Esa UART irá con un <code>Clocking Wizard</code> de 48 MHz (48 MHz / 16 = 3 Mbaud exactos); en la fase 1 (115200) no hace falta.</div>
       <div><b>IMU en fase 2 (SH-2 a 3 Mbaud):</b> con 100 MHz no sale exacto. El 16550 admite un reloj externo XIN de 48 MHz: 48 MHz / 16 = 3 Mbaud.</div>
       <div><b>Pines:</b> qué Pmod de la Zybo lleva cada señal (encoders, PWM, radio, UART). Va en el <code>.xdc</code>.</div>
-      <div><b>Sistema del PS:</b> propongo <b>bare-metal</b> (sin Linux), como tienes ahora: el bucle de 100 Hz es más predecible.</div>
+      <div><b>Sistema del PS:</b> <b>bare-metal</b> (BSP <i>standalone</i> del SDK 2014.4), como tienes ahora: el bucle de 100 Hz es más predecible. Los bloques propios con AXI se empaquetan como IP, porque 2014.4 no tiene <i>Add Module</i>.</div>
     </div>
     <p class="note">La consola de depuración usa la UART1 del PS (el micro-USB de la Zybo) y no aparece en el diagrama.</p>
   </div>

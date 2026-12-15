@@ -7,6 +7,8 @@
  *   - la interrupción del bloque llama a tg_atender(), que devuelve QUÉ canales dispararon;
  *   - la rutina de interrupción solo guarda esos bits en una variable;
  *   - el bucle principal mira la variable y hace el trabajo (control, enviar MAVLink…).
+
+ * Probado para el SDK de Vivado 2014.4 (C89 / gnu89) y versiones posteriores.
  * ============================================================================= */
 #ifndef TICKS_GRIFO_H
 #define TICKS_GRIFO_H
