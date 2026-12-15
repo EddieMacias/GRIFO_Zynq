@@ -39,7 +39,7 @@ Vivado 2014.4 no tiene *Add Module* en el block design: un bloque propio con AXI
 7. Interrupciones (esquema AMP de tu ASM_TEST1):
    - `irq` (CPU0) → entrada 0 de `xlconcat_0` → `IRQ_F2P` del PS (ID 61 en el GIC).
      En el PS: *Interrupts → Fabric Interrupts → PL-PS Interrupt Ports → IRQ_F2P*.
-   - `irq1` (CPU1) → `intr` del **AXI INTC** (única entrada) → su salida `irq` →
+   - `irq1` (CPU1) → entrada 0 de `xlconcat_1` → `intr` del **AXI INTC** → su salida `irq` →
      **`Core1_nIRQ`** del PS (*PL-PS Interrupt Ports → Core1_nIRQ*).
    - Qué canal va a cada CPU lo decide el software (registros `IRQ_EN` e `IRQ_EN1`).
 8. `tick_o` → la entrada de latch de los encoders.

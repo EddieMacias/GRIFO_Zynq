@@ -1,17 +1,20 @@
-# AMP: CPU0 entradas y comunicaciones, CPU1 control (Vivado / SDK 2014.4)
+# AMP: CPU0 control, CPU1 comunicaciones (Vivado / SDK 2014.4)
+
+En tus notas: **ARM0 = CPU0** y **ARM1 = CPU1** (como los proyectos de ASM_TEST1).
 
 Los dos ARM de la Zynq corren **cada uno su programa bare-metal** y se hablan por una
 **memoria compartida en la OCM** (`0xFFFF0000`, sin caché). Basado en la nota de aplicación
 de Xilinx **XAPP1079** (AMP bare-metal en Zynq) y, sobre todo, en **tu prueba ASM_TEST1**, que ya
 funcionó en la Zybo: el arranque de la CPU1, las direcciones, el BSP y las interrupciones de la CPU1
-se hacen igual | Núcleo | Programa | Hace | Interrupciones |
-|---|---|---|---|
-| **CPU0 (ARM0)** | `cpu0/main_cpu0.c` | **Lee todos los sensores** (IMU, GPS, radio, encoders, batería), **MAVLink con GRIFO** por el XBee y la RPi4 (y el lidar en el futuro). Arranca a la CPU1 | **GIC**: `ticks_grifo/irq` (100, 50, 10, 5 y 1 Hz), UART GPS, IMU, BAT, XBee y RPi4 |
-| **CPU1 (ARM1)** | `cpu1/main_cpu1.c` | Fusión, FSM de modo, guiado, PID, **PWM de motores y servo** y **log en la SD** | **AXI INTC → `Core1_nIRQ`**: solo `ticks_grifo/irq1` (su 100 Hz) |
+se hacen igual que allí.
 
-En tus notas la CPU1 aparece como «ARM2»; aquí se llama **ARM1**, como el proyecto de ASM_TEST1.
-Los dos ritmos salen del **mismo contador** de `ticks_grifo`: los dos núcleos se despiertan en el mismo
-instante, la CPU0 publica los sensores y la CPU1 espera ese semáforo (≤ 1 ms) antes de calcular.
+| Núcleo | Programa | Hace | Interrupciones |
+|---|---|---|---|
+| **CPU0 (ARM0)** | `cpu0/main_cpu0.c` | **IMU, GPS, encoders, radio Futaba**, fusión, FSM de modo, **guiado y control**, **PWM de motores y del servo S3102**. Arranca a la CPU1 | **GIC**: `ticks_grifo/irq` (100/50/10 Hz), UART GPS, UART IMU |
+| **CPU1 (ARM1)** | `cpu1/main_cpu1.c` | **MAVLink por el XBee**, RPi4, **log en la SD** y **lectura de la batería** (Pico + INA226) | **AXI INTC → `Core1_nIRQ`**: `ticks_grifo/irq1` (5 Hz, 1 Hz y su 100 Hz), UART XBee, UART RPi4, UART BAT |
+
+Los dos ritmos salen del **mismo contador** de `ticks_grifo`, así que las dos CPU van sincronizadas
+sin interrupciones entre ellas.
 
 ## Cómo se hablan (`comun/memoria_compartida.h`)
 
@@ -19,16 +22,13 @@ instante, la CPU0 publica los sensores y la CPU1 espera ese semáforo (≤ 1 ms)
 
 | Qué | Escribe | Lee | Cómo |
 |---|---|---|---|
-| **Sensores** (`SensoresUgv`, 100 Hz) | CPU0 | CPU1 | Contador de secuencia: impar mientras se escribe; quien lee repite si cambió a mitad. Incluye el último HEARTBEAT de GRIFO (failsafe de enlace) |
-| **Semáforo** (`tick`) | CPU0 | CPU1 | Tras publicar los sensores, la CPU0 escribe su tick. La CPU1 espera a que coincida con el suyo; si no llega en 1 ms, usa los del tick anterior y lo cuenta (`cpu1_sin_sensores`) |
-| **Estado completo** (`EstadoUgv`) | CPU1 | CPU0 | Con referencias, salidas de los PID y modo, para la telemetría. Mismo contador de secuencia |
-| **Subida** (PARAM_SET, misión, comandos) | CPU0 | CPU1 | Cola: la CPU0 mete el mensaje MAVLink ya validado; la CPU1 lo aplica |
-| **Ecos** (PARAM_VALUE, COMMAND_ACK…) | CPU1 | CPU0 | Cola: la CPU1 prepara el mensaje; la CPU0 le pone cabecera y CRC y lo envía por el XBee |
-
-El **log de la SD** ya no pasa por la OCM: lo escribe la CPU1 en su tiempo libre desde un búfer de 16 fotos (160 ms).
-Si la SD se atasca más que eso, se cuentan las fotos perdidas (`sd_perdidos`).
-
-TUNING) |
+| **Semáforo** (`tick`) | CPU0 | CPU1 | Al terminar cada ciclo de 10 ms, la CPU0 escribe el tick que publicó. La CPU1, en su 100 Hz, ve si cambió y entonces copia el estado |
+| **Estado del UGV** (`EstadoUgv`, 100 Hz) | CPU0 | CPU1 | Contador de secuencia: impar mientras se escribe. La CPU1 repite la copia si cambió a mitad |
+| **Log** (8 fotos) | CPU0 | CPU1 | Cola de un productor y un consumidor; si la SD va lenta, se cuentan las perdidas |
+| **Subida** (PARAM_SET, misión, comandos) | CPU1 | CPU0 | Cola: la CPU1 mete el mensaje MAVLink ya validado; la CPU0 lo aplica |
+| **Ecos** (PARAM_VALUE, COMMAND_ACK…) | CPU0 | CPU1 | Cola: la CPU0 prepara el mensaje; la CPU1 le pone cabecera y CRC y lo envía |
+| **Batería** (`Bateria`) | CPU1 | CPU0 | La CPU1 lee la trama `$BAT` y la publica con contador de secuencia; la CPU0 la copia a 10 Hz para sus failsafes (aviso, volver a Home, HOLD) y el System Health |
+| **HEARTBEAT de GRIFO** (`hb_gcs_tick`) | CPU1 | CPU0 | La CPU1 apunta `TICKS` al recibirlo. La CPU0 pasa a HOLD si pasan 2 s (en AUTO o TUNING) |
 
 Mapa de memoria:
 
@@ -64,20 +64,19 @@ Mapa de memoria:
 
 ## En Vivado (como el block design de ASM_TEST1)
 
-- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0` (6 entradas): `ticks_grifo/irq` [0], UART GPS [1],
-  UART IMU [2], UART BAT (Pico) [3], UART XBee [4], UART RPi4 [5] → IDs 61–66.
-- **CPU1:** añade un **AXI Interrupt Controller** (`axi_intc_0`), como en ASM_TEST1. Su salida `irq` →
-  **`Core1_nIRQ`** del PS (*PL-PS Interrupt Ports → Core1_nIRQ*). Una sola entrada: `ticks_grifo/irq1`
-  (nivel alto). Ya no hace falta `xlconcat_1`.
-- La SD (SD0 del PS) la usa solo la CPU1: en el BSP de la CPU1 activa **xilffs**; en el de la CPU0, no.
+- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0`: `ticks_grifo/irq` [0], UART GPS [1], UART IMU [2] → IDs 61, 62, 63.
+- **CPU1:** añade un **AXI Interrupt Controller** (`axi_intc_0`). Su salida `irq` → **`Core1_nIRQ`**
+  del PS (*PL-PS Interrupt Ports → Core1_nIRQ*). Sus entradas por `xlconcat_1`:
+  `ticks_grifo/irq1` [0], UART XBee [1], UART RPi4 [2], UART BAT (Pico) [3]. Las cuatro de nivel alto.
+- La SD (SD0 del PS) la usa solo la CPU1: activa **xilffs** en el BSP de la CPU1.
 - Nombra las UART `axi_uartlite_gps`, `axi_uartlite_imu`, `axi_uartlite_bat`, `axi_uartlite_xbee`, `axi_uartlite_rpi`
   y ponlas a **115200** (ver `constraints/LEEME.md`).
 
 ## Qué está hecho y qué falta
 
 Hecho (compila en C89; **no probado aún en la Zybo**): memoria compartida, arranque de la CPU1 (copiado de tu ASM_TEST1),
-GIC en la CPU0 y AXI INTC en la CPU1, semáforo de sensores, colas, failsafe de enlace, lectores de la IMU y de la
-batería, HEARTBEAT, SYS_STATUS, ATTITUDE y el eco de PARAM_SET.
+GIC en la CPU0 y AXI INTC en la CPU1, semáforo de estado, colas, failsafe de enlace, HEARTBEAT, SYS_STATUS,
+ATTITUDE y el eco de PARAM_SET.
 
-Falta: GPS, encoders y radio en la CPU0; el resto de telemetría (ICD 2b) y la UART de la RPi4 en la CPU0;
-misión, comandos, configs, control, PWM y el log con FatFs (`xilffs`) en la CPU1.
+Falta: el resto de mensajes de telemetría (ICD 2b), misión, comandos y configs en la CPU0,
+la UART de la RPi4 y el log con FatFs (`xilffs`) en la CPU1.

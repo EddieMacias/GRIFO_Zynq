@@ -50,7 +50,7 @@
 #define TG_CH_10HZ   2
 #define TG_CH_5HZ    3
 #define TG_CH_1HZ    4
-#define TG_CH_CPU1   5        /* 100 Hz propio de la CPU1 (control, PWM y log a la SD) */
+#define TG_CH_CPU1   5        /* 100 Hz propio de la CPU1 (vaciar colas, log a la SD) */
 
 #define TG_EV_100HZ  (1u << TG_CH_100HZ)
 #define TG_EV_50HZ   (1u << TG_CH_50HZ)
@@ -60,8 +60,8 @@
 #define TG_EV_CPU1   (1u << TG_CH_CPU1)
 
 /* Reparto de canales entre los dos núcleos (AMP). Cada CPU limpia solo los suyos. */
-#define TG_CPU0      (TG_EV_100HZ | TG_EV_50HZ | TG_EV_10HZ | TG_EV_5HZ | TG_EV_1HZ)  /* sensores, batería, MAVLink */
-#define TG_CPU1      (TG_EV_CPU1)                                /* control a 100 Hz, PWM, log */
+#define TG_CPU0      (TG_EV_100HZ | TG_EV_50HZ | TG_EV_10HZ)    /* control, guiado, batería */
+#define TG_CPU1      (TG_EV_5HZ | TG_EV_1HZ | TG_EV_CPU1)       /* MAVLink 5 Hz / 1 Hz, colas */
 
 /* SOLO LA CPU0. Comprueba el ID, reinicia los contadores, pone los canales por defecto
  * y reparte las interrupciones: TG_CPU0 por irq y TG_CPU1 por irq1. Devuelve 0 si todo va bien, -1 si el bloque no responde. */

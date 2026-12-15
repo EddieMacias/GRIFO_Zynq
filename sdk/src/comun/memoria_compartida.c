@@ -54,64 +54,52 @@ int mc_esperar_cpu1(uint32_t intentos)
     return -1;
 }
 
-/* ============================ seqlock genérico ============================== */
-static void seq_escribir(volatile uint32_t *seq, volatile void *dst, const void *src, uint32_t n)
+void mc_publicar_estado(const EstadoUgv *e)
 {
-    *seq = *seq + 1u;                           /* impar: escribiendo */
+    MC->estado_seq++;                           /* impar: escribiendo */
     BARRERA();
-    memcpy((void *)dst, src, n);
+    memcpy((void *)&MC->estado, e, sizeof(EstadoUgv));
     BARRERA();
-    *seq = *seq + 1u;                           /* par: listo */
+    MC->estado_seq++;                           /* par: listo */
     BARRERA();
 }
-
-static void seq_leer(volatile uint32_t *seq, void *dst, const volatile void *src, uint32_t n)
-{
-    uint32_t s1, s2;
-    do {
-        s1 = *seq;
-        BARRERA();
-        memcpy(dst, (const void *)src, n);
-        BARRERA();
-        s2 = *seq;
-    } while ((s1 & 1u) || s1 != s2);            /* el otro núcleo escribía a mitad: repetir */
-}
-
-/* ===================== colas de un productor y un consumidor ================= */
-static int cola_poner(volatile uint32_t *cab, volatile uint32_t *col, McMensaje *buf,
-                      uint32_t n, const McMensaje *m)
-{
-    uint32_t c = *cab;
-    if (c - *col >= n) return -1;
-    memcpy(&buf[c & (n - 1u)], m, sizeof(McMensaje));
-    BARRERA();
-    *cab = c + 1u;
-    return 0;
-}
-
-static int cola_sacar(volatile uint32_t *cab, volatile uint32_t *col, McMensaje *buf,
-                      uint32_t n, McMensaje *m)
-{
-    uint32_t c = *col;
-    if (c == *cab) return 0;
-    BARRERA();
-    memcpy(m, &buf[c & (n - 1u)], sizeof(McMensaje));
-    BARRERA();
-    *col = c + 1u;
-    return 1;
-}
-
-/* =============================== CPU0 ===================================== */
-void mc_publicar_sensores(const SensoresUgv *s) { seq_escribir(&MC->sens_seq, &MC->sens, s, sizeof(SensoresUgv)); }
-void mc_leer_estado(EstadoUgv *e)               { seq_leer(&MC->estado_seq, e, &MC->estado, sizeof(EstadoUgv)); }
-int  mc_cmd_poner(const McMensaje *m)  { return cola_poner(&MC->cmd_cabeza, &MC->cmd_cola, MC->cmd, MC_CMD_N, m); }
-int  mc_resp_sacar(McMensaje *m)       { return cola_sacar(&MC->resp_cabeza, &MC->resp_cola, MC->resp, MC_RESP_N, m); }
 
 void mc_avisar_tick(uint32_t tick)
 {
     BARRERA();
     MC->tick = tick;
     BARRERA();
+}
+
+int mc_log_poner(const EstadoUgv *e)
+{
+    uint32_t cab = MC->log_cabeza;
+    if (cab - MC->log_cola >= MC_LOG_N) { MC->log_perdidos++; return -1; }
+    memcpy((void *)&MC->log[cab & (MC_LOG_N - 1)], e, sizeof(EstadoUgv));
+    BARRERA();
+    MC->log_cabeza = cab + 1;
+    return 0;
+}
+
+int mc_cmd_sacar(McMensaje *m)
+{
+    uint32_t cola = MC->cmd_cola;
+    if (cola == MC->cmd_cabeza) return 0;
+    BARRERA();
+    memcpy(m, (const void *)&MC->cmd[cola & (MC_CMD_N - 1)], sizeof(McMensaje));
+    BARRERA();
+    MC->cmd_cola = cola + 1;
+    return 1;
+}
+
+int mc_resp_poner(const McMensaje *m)
+{
+    uint32_t cab = MC->resp_cabeza;
+    if (cab - MC->resp_cola >= MC_RESP_N) return -1;
+    memcpy((void *)&MC->resp[cab & (MC_RESP_N - 1)], m, sizeof(McMensaje));
+    BARRERA();
+    MC->resp_cabeza = cab + 1;
+    return 0;
 }
 
 /* =============================== CPU1 ===================================== */
@@ -123,15 +111,77 @@ int mc_esperar_magia(uint32_t intentos)
     return -1;
 }
 
-int mc_esperar_sensores(uint32_t tick, uint32_t intentos)
+void mc_leer_estado(EstadoUgv *e)
 {
-    while (intentos--) {
-        if ((int32_t)(MC->tick - tick) >= 0) return 1;   /* ya publicó este tick (o uno posterior) */
-    }
+    uint32_t s1, s2;
+    do {
+        s1 = MC->estado_seq;
+        BARRERA();
+        memcpy(e, (const void *)&MC->estado, sizeof(EstadoUgv));
+        BARRERA();
+        s2 = MC->estado_seq;
+    } while ((s1 & 1u) || s1 != s2);            /* la CPU0 escribía a mitad: repetir */
+}
+
+int mc_hay_estado_nuevo(uint32_t *visto)
+{
+    uint32_t t = MC->tick;
+    if (t == *visto) return 0;
+    *visto = t;
+    return 1;
+}
+
+int mc_log_sacar(EstadoUgv *e)
+{
+    uint32_t cola = MC->log_cola;
+    if (cola == MC->log_cabeza) return 0;
+    BARRERA();
+    memcpy(e, (const void *)&MC->log[cola & (MC_LOG_N - 1)], sizeof(EstadoUgv));
+    BARRERA();
+    MC->log_cola = cola + 1;
+    return 1;
+}
+
+int mc_cmd_poner(const McMensaje *m)
+{
+    uint32_t cab = MC->cmd_cabeza;
+    if (cab - MC->cmd_cola >= MC_CMD_N) return -1;
+    memcpy((void *)&MC->cmd[cab & (MC_CMD_N - 1)], m, sizeof(McMensaje));
+    BARRERA();
+    MC->cmd_cabeza = cab + 1;
     return 0;
 }
 
-void mc_leer_sensores(SensoresUgv *s)     { seq_leer(&MC->sens_seq, s, &MC->sens, sizeof(SensoresUgv)); }
-void mc_publicar_estado(const EstadoUgv *e) { seq_escribir(&MC->estado_seq, &MC->estado, e, sizeof(EstadoUgv)); }
-int  mc_cmd_sacar(McMensaje *m)        { return cola_sacar(&MC->cmd_cabeza, &MC->cmd_cola, MC->cmd, MC_CMD_N, m); }
-int  mc_resp_poner(const McMensaje *m) { return cola_poner(&MC->resp_cabeza, &MC->resp_cola, MC->resp, MC_RESP_N, m); }
+int mc_resp_sacar(McMensaje *m)
+{
+    uint32_t cola = MC->resp_cola;
+    if (cola == MC->resp_cabeza) return 0;
+    BARRERA();
+    memcpy(m, (const void *)&MC->resp[cola & (MC_RESP_N - 1)], sizeof(McMensaje));
+    BARRERA();
+    MC->resp_cola = cola + 1;
+    return 1;
+}
+
+/* ============================== batería ===================================== */
+void mc_publicar_bateria(const Bateria *b)      /* CPU1 */
+{
+    MC->bat_seq++;
+    BARRERA();
+    memcpy((void *)&MC->bateria, b, sizeof(Bateria));
+    BARRERA();
+    MC->bat_seq++;
+    BARRERA();
+}
+
+void mc_leer_bateria(Bateria *b)                /* CPU0 */
+{
+    uint32_t s1, s2;
+    do {
+        s1 = MC->bat_seq;
+        BARRERA();
+        memcpy(b, (const void *)&MC->bateria, sizeof(Bateria));
+        BARRERA();
+        s2 = MC->bat_seq;
+    } while ((s1 & 1u) || s1 != s2);
+}

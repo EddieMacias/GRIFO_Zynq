@@ -5,14 +5,14 @@ Solo las fuentes (`.c` y `.h`), no el espacio de trabajo del SDK (`.metadata`, e
 **Dos núcleos (AMP):** ver `../LEEME_AMP.md`.
 
 - `comun/`: lo que usan los dos programas: `memoria_compartida.h/.c`, `amp_config.h`, `ticks_grifo.h/.c`.
-- `cpu0/main_cpu0.c`: ARM0, entradas y comunicaciones: todos los sensores, MAVLink por el XBee, RPi4 (y lidar). Arranca a la CPU1 y le publica los sensores cada 10 ms.
-- `cpu1/main_cpu1.c`: ARM1: fusión, modo, guiado, PID, PWM de motores y servo, log en la SD.
+- `cpu0/main_cpu0.c`: ARM0: IMU, GPS, encoders, Futaba, guiado, control y PWM de motores y servo. Arranca a la CPU1.
+- `cpu1/main_cpu1.c`: ARM1: MAVLink por el XBee, RPi4, log en la SD y lectura de la batería.
 
 Archivos que irás añadiendo:
 
 - `parser_gps.c`: NMEA del M9N (UART, 115200).
 - `comun/imu_cmp10a.c`: tramas 0x55 de la IMU Yahboom CMP10A (ICD 10.2). Ya hecho y probado en el PC.
-- `comun/bateria_pico.c`: trama `$BAT` de la Pico con el INA226 (ICD 10.7). Probado en el PC (`sdk/test/test_bateria_pico.c`).
+- `comun/bateria_pico.c`: trama `$BAT` de la Pico con el INA226 (ICD 10.7), en la CPU1. Probado en el PC (`sdk/test/test_bateria_pico.c`).
 - `fsm_modo.c`: MANUAL / HOLD / AUTO según CH5.
 - `mavlink_enlace.c`: envío y recepción de MAVLink por el XBee.
 

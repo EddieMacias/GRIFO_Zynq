@@ -9,5 +9,5 @@ integra los mAh y envía a la Zynq la trama `$BAT` a **10 Hz** por la UART0 (GP0
 4. Comprueba la trama con un adaptador USB-serie antes de conectarla a la Zybo:
    `$BAT,12,11873,2350,418,0*4D`
 
-En la Zynq la lee `sdk/src/comun/bateria_pico.c` (UART Lite · BAT, ID 64, CPU0).
+En la Zynq la lee `sdk/src/comun/bateria_pico.c` (UART Lite · BAT, entrada 3 del AXI INTC de la CPU1).
 **GND común** entre batería, INA226, Pico y Zybo. No probado en hardware.

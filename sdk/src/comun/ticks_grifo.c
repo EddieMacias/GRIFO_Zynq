@@ -15,19 +15,19 @@ int tg_iniciar(void)
 
     ESCRIBE(TG_IRQ_EN, 0);
     ESCRIBE(TG_IRQ_EN1, 0);
-    tg_canal(TG_CH_100HZ,   1, 0);       /* CPU0: lee sensores y levanta el semáforo */
+    tg_canal(TG_CH_100HZ,   1, 0);       /* bucle de control */
     tg_canal(TG_CH_50HZ,    2, 0);
     tg_canal(TG_CH_10HZ,   10, 3);       /* fases distintas: 10, 5 y 1 Hz nunca caen juntos */
     tg_canal(TG_CH_5HZ,    20, 5);
     tg_canal(TG_CH_1HZ,   100, 7);
-    tg_canal(TG_CH_CPU1,    1, 0);       /* CPU1: control (mismo instante; espera el semáforo) */
+    tg_canal(TG_CH_CPU1,    1, 0);       /* 100 Hz de la CPU1 */
     for (n = 6; n < 8; n++)
         tg_canal(n, 0, 0);
 
     ESCRIBE(TG_CTRL, 0x3);               /* marcha + reinicio de contadores */
     ESCRIBE(TG_PENDING, 0xFF);
-    ESCRIBE(TG_IRQ_EN,  TG_CPU0);         /* irq  → GIC (CPU0): 100, 50, 10, 5 y 1 Hz */
-    ESCRIBE(TG_IRQ_EN1, TG_CPU1);         /* irq1 → AXI INTC (CPU1): su 100 Hz */
+    ESCRIBE(TG_IRQ_EN,  TG_CPU0);         /* irq  → GIC (CPU0) */
+    ESCRIBE(TG_IRQ_EN1, TG_CPU1);         /* irq1 → AXI INTC (CPU1) */
     return 0;
 }
 
