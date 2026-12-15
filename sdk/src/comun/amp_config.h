@@ -2,9 +2,9 @@
  * amp_config.h · Qué núcleo atiende cada interrupción y direcciones de la PL
  * =============================================================================
  * Reparto (dic. 2026):
- *   CPU0 (ARM0) · control: IMU, GPS, encoders, radio Futaba, guiado, control,
+ *   CPU0 (ARM0) · control: IMU, GPS M9N, DGPS F9P (futuro), encoders, radio Futaba, guiado, control,
  *                 PWM de motores (MDD10A) y PWM del servo S3102.
- *   CPU1 (ARM1) · comunicaciones: MAVLink por el XBee, RPi4, log en la SD y batería (Pico).
+ *   CPU1 (ARM1) · comunicaciones: MAVLink por el XBee, RPi4 (y lidar futuro), log en la SD y batería (Pico).
  *
  * Recomendación para Vivado: nombra las instancias así, y xparameters.h dará
  * las direcciones solas:  axi_uartlite_gps, axi_uartlite_imu, axi_uartlite_xbee,
@@ -16,6 +16,7 @@
  *   In0 ticks_grifo/irq      → 61
  *   In1 UART Lite GPS        → 62
  *   In2 UART Lite IMU        → 63
+ *   In3 UART Lite F9P (DGPS) → 64   (futuro: cuando compres el ZED-F9P)
  *
  * CPU1 · AXI INTC (axi_intc_0) cuya salida irq va a Core1_nIRQ del PS
  * (Zynq → Interrupts → PL-PS Interrupt Ports → Core1_nIRQ). Entradas por xlconcat_1:
@@ -31,6 +32,7 @@
 #define IRQ_TICKS   61u
 #define IRQ_GPS     62u
 #define IRQ_IMU     63u
+#define IRQ_DGPS    64u     /* ZED-F9P (futuro) */
 
 /* Entradas del AXI INTC de la CPU1 */
 #define INTC_TICKS  0u

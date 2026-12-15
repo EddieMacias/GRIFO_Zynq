@@ -10,8 +10,8 @@ se hacen igual que allí.
 
 | Núcleo | Programa | Hace | Interrupciones |
 |---|---|---|---|
-| **CPU0 (ARM0)** | `cpu0/main_cpu0.c` | **IMU, GPS, encoders, radio Futaba**, fusión, FSM de modo, **guiado y control**, **PWM de motores y del servo S3102**. Arranca a la CPU1 | **GIC**: `ticks_grifo/irq` (100/50/10 Hz), UART GPS, UART IMU |
-| **CPU1 (ARM1)** | `cpu1/main_cpu1.c` | **MAVLink por el XBee**, RPi4, **log en la SD** y **lectura de la batería** (Pico + INA226) | **AXI INTC → `Core1_nIRQ`**: `ticks_grifo/irq1` (5 Hz, 1 Hz y su 100 Hz), UART XBee, UART RPi4, UART BAT |
+| **CPU0 (ARM0)** | `cpu0/main_cpu0.c` | **IMU, GPS M9N, DGPS ZED-F9P (futuro), encoders, radio Futaba**, fusión, FSM de modo, **guiado y control**, **PWM de motores y del servo S3102**. Arranca a la CPU1 | **GIC**: `ticks_grifo/irq` (100/50/10 Hz), UART GPS, UART IMU, UART F9P (futuro) |
+| **CPU1 (ARM1)** | `cpu1/main_cpu1.c` | **MAVLink por el XBee**, RPi4 (y el lidar en el futuro), **log en la SD** y **lectura de la batería** (Pico + INA226) | **AXI INTC → `Core1_nIRQ`**: `ticks_grifo/irq1` (5 Hz, 1 Hz y su 100 Hz), UART XBee, UART RPi4, UART BAT |
 
 Los dos ritmos salen del **mismo contador** de `ticks_grifo`, así que las dos CPU van sincronizadas
 sin interrupciones entre ellas.
@@ -64,7 +64,7 @@ Mapa de memoria:
 
 ## En Vivado (como el block design de ASM_TEST1)
 
-- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0`: `ticks_grifo/irq` [0], UART GPS [1], UART IMU [2] → IDs 61, 62, 63.
+- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0`: `ticks_grifo/irq` [0], UART GPS [1], UART IMU [2] → IDs 61, 62, 63; UART F9P [3] → ID 64 cuando lo compres.
 - **CPU1:** añade un **AXI Interrupt Controller** (`axi_intc_0`). Su salida `irq` → **`Core1_nIRQ`**
   del PS (*PL-PS Interrupt Ports → Core1_nIRQ*). Sus entradas por `xlconcat_1`:
   `ticks_grifo/irq1` [0], UART XBee [1], UART RPi4 [2], UART BAT (Pico) [3]. Las cuatro de nivel alto.

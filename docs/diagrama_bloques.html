@@ -107,14 +107,14 @@ const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida,
  ['IMU Yahboom CMP10A','UART 115200 · 100 Hz · 0x55','AXI UART Lite · IMU','115200 · acel, giro, ángulos','i'],
  ['XBee-PRO 900HP','UART 115200 ↔ GRIFO','AXI UART Lite · XBee','115200 · MAVLink, sin CTS','b'],
  ['Raspberry Pi 4','UART 115200 · MAVLink','AXI UART Lite · RPi','115200 · MAVLink','b'],
- ['ZED-F9P (futuro)','UART 115200 · RTK','AXI UART Lite · F9P','se añade al comprarlo','f'],
+ ['ZED-F9P (futuro)','UART 115200 · RTK','AXI UART Lite · F9P','futuro · ID 64 → CPU0','f'],
  ['Futaba R7008SB','PWM CH1 · CH3 · CH5 · CH6','lector_rc','ancho en µs · failsafe','i'],
  ['Encoder R','Hall A/B · 3,3 V','encoder_cuadratura R','×4 · 32 bits · latch','i'],
  ['Encoder L','Hall A/B · 3,3 V','encoder_cuadratura L','×4 · 32 bits · latch','i'],
  ['Pico + INA226','UART 115200 · $BAT 10 Hz','AXI UART Lite · BAT','axi_intc_0 In3 → CPU1','i'],
  ['MDD10A (2 canales)','PWM + DIR · 20 kHz','pwm_motores','±100 % con signo','o'],
  ['Servo S3102','50 Hz · 1000–2000 µs','pwm_servo','registro en µs','o']];
-const P=[['Leer sensores','NMEA, IMU, encoders, Futaba'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD y batería','log 100 Hz · $BAT 10 Hz → OCM']];
+const P=[['Leer sensores','GPS, F9P, IMU, encoders, Futaba'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','XBee 5/1 Hz · RPi4 (lidar)'],['Log SD y batería','log 100 Hz · $BAT 10 Hz → OCM']];
 const X={ex:16,ew:184,pl:236,plw:440,a:256,aw:200,bus:478,b:500,bw:160,ps:700,psw:380,p:712,pw:214,z:938,zw:128,r:1104,rw:120};
 const ry=i=>56+i*62, rh=46, py=i=>56+i*84, ph=56;
 const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -144,7 +144,7 @@ E.forEach(([t,u,b,bu,k],i)=>{
  else h+=ln([[X.a+X.aw,cy],[X.bus,cy]],f?'var(--mut)':'var(--acc)',{w:2,d:f});
 });
 // columna B
-h+=box(X.b,62,X.bw,46,'xlconcat_0 → GIC','irq · GPS · IMU',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
+h+=box(X.b,62,X.bw,46,'xlconcat_0 → GIC','irq · GPS · IMU · (F9P)',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
 h+=box(X.b,300,X.bw,46,'axi_intc_0','irq1 · XBee · RPi4 · BAT',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
 h+=ln([[X.b+X.bw-24,198],[X.b+X.bw-24,298]],'var(--info)',{d:1,e:'i'});
 h+=`<text x="${X.b+X.bw-20}" y="250" font-size="11.5" fill="var(--info)">irq1</text>`;

@@ -1,7 +1,8 @@
 /* =============================================================================
  * main_cpu0.c · ARM0 (CPU0): control
  * =============================================================================
- * IMU, GPS, encoders, radio Futaba, guiado, control, PWM de motores y del servo S3102.
+ * IMU, GPS M9N, DGPS ZED-F9P (futuro, ID 64), encoders, radio Futaba, guiado, control,
+ * PWM de motores y del servo S3102.
  * 1. Prepara la memoria compartida y su GIC (ticks/irq, UART GPS, UART IMU).
  * 2. Arranca a la CPU1 como en ASM_TEST1 (0x24 + reset por SLCR) y espera "listo".
  * 3. Pone en marcha ticks_grifo: 100/50/10 Hz para la CPU0 (irq) y
