@@ -86,6 +86,15 @@ int main(void)
     CHK(g_ugv.guiado.fuente_ref == 3, "fuente_ref = 3 (sintonización)");
     CHK(g_ugv.guiado.guiado_vel_ref_out > 1.49f && g_ugv.guiado.guiado_vel_ref_out < 1.51f, "recorte a VELMAX");
     CHK(g_ugv.guiado.guiado_ruedaL_ref_out > 27.2f && g_ugv.guiado.guiado_ruedaL_ref_out < 27.3f, "rueda = 1,5/0,055 rad/s");
+    g_ugv.motores.wl = 20.0f; g_ugv.motores.wr = 22.0f;           /* el control "responde" */
+    g_ugv.control.control_ruedaL_pwm_out = 41.0f; g_ugv.control.control_ruedaR_pwm_out = 43.0f;
+    prueba_estado(&p, &g_ugv);
+    CHK(g_ugv.sint.estado == GRIFO_TUNING_STATE_ACTIVE && g_ugv.sint.test_id == 8 && g_ugv.sint.seq == 9,
+        "TUNING_STATUS: ACTIVE, test 8, eco seq 9");
+    CHK(g_ugv.sint.referencia > 1.49f && g_ugv.sint.referencia < 1.51f, "TUNING_STATUS: consigna recortada");
+    CHK(g_ugv.sint.medida > 1.09f && g_ugv.sint.medida < 1.11f && g_ugv.sint.medida2 > 1.20f && g_ugv.sint.medida2 < 1.22f,
+        "TUNING_STATUS: medida izq. 1,10 y der. 1,21 m/s");
+    CHK(g_ugv.sint.salida == 41.0f && g_ugv.sint.salida2 == 43.0f, "TUNING_STATUS: salidas de los dos PID");
 
     printf("3. Fin del bypass (lazo 255)\n");
     s = sp(8, 10, GRIFO_TUNING_LOOP_NONE, 0, 0);
@@ -108,6 +117,24 @@ int main(void)
     t += 70;
     CHK(hay("E16 "), "evento E16 watchdog");
     CHK(g_ugv.estado.modo == 1u && g_ugv.estado.test_id == 0, "HOLD y test_id 0");
+    prueba_estado(&p, &g_ugv);
+    CHK(g_ugv.sint.estado == GRIFO_TUNING_STATE_STOPPED_WATCHDOG && g_ugv.sint.test_id == 9,
+        "TUNING_STATUS: STOPPED_WATCHDOG de la prueba 9");
+
+    printf("4b. Prueba de rumbo interrumpida por la radio (MANUAL)\n");
+    g_ugv.estado.modo = 4u; g_ugv.fusion.rumbo_fusionado = 10.0f;
+    s = sp(10, 0, GRIFO_TUNING_LOOP_UGV_STEERING, -20.0f, 0.5f);
+    (void)prueba_consigna(&p, &g_ugv, &s, t);
+    (void)prueba_aplicar(&p, &g_ugv);
+    g_ugv.fusion.rumbo_fusionado = 355.0f;          /* giró 15° a la izquierda */
+    prueba_estado(&p, &g_ugv);
+    CHK(g_ugv.sint.referencia > -20.1f && g_ugv.sint.referencia < -19.9f, "rumbo: consigna relativa -20°");
+    CHK(g_ugv.sint.medida > -15.1f && g_ugv.sint.medida < -14.9f, "rumbo: medida relativa -15° (pasa por 0/360)");
+    g_ugv.estado.modo = 0u;                          /* el piloto pasa a MANUAL con CH5 */
+    prueba_vigilar(&p, &g_ugv, t);
+    prueba_estado(&p, &g_ugv);
+    CHK(g_ugv.sint.estado == GRIFO_TUNING_STATE_STOPPED_RC, "TUNING_STATUS: STOPPED_RC");
+    g_ugv.estado.modo = 1u;
 
     printf("5. Failsafe de enlace en AUTO (2 s sin HEARTBEAT) y recuperación\n");
     g_ugv.estado.modo = 2u;

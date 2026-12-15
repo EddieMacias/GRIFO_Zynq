@@ -275,6 +275,7 @@ int main(void)
             prueba_vigilar(&g_prueba, &g_ugv, g_ugv.estado.tick); /* watchdog y fin de prueba */
             if (!prueba_aplicar(&g_prueba, &g_ugv)) guiado();      /* en TUNING manda la consigna */
             control(); escribir_pwm();
+            prueba_estado(&g_prueba, &g_ugv);                     /* para GRIFO_TUNING_STATUS */
 
             mc_publicar_estado(&g_ugv);
             mc_log_poner(&g_ugv);

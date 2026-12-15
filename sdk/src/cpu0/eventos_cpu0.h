@@ -55,6 +55,8 @@ typedef struct {
     uint32_t tick_ultima;      /* tick de la última consigna */
     uint32_t periodo;          /* ticks entre consignas (20 a 5 Hz, 100 a 1 Hz) */
     float    psi_inicio;       /* rumbo al empezar la prueba (DIRVARIABLE = 0 es relativo a él) */
+    uint8_t  estado;           /* GRIFO_TUNING_STATE: se mantiene tras parar hasta la prueba siguiente */
+    uint16_t ultimo_id;        /* test_id de la última consigna aplicada (para GRIFO_TUNING_STATUS) */
     uint16_t rechazada_id;     /* para avisar una sola vez por prueba rechazada */
 } Prueba;
 
@@ -70,5 +72,9 @@ void prueba_vigilar(Prueba *p, EstadoUgv *u, uint32_t tick);
 /* Cada 10 ms en TUNING, en lugar del guiado: copia la consigna a las referencias del control
  * (fuente_ref = 3). Devuelve 1 si escribió referencias. */
 int prueba_aplicar(const Prueba *p, EstadoUgv *u);
+
+/* Cada 10 ms, después del control: rellena u->sint (lo que la CPU1 envía en GRIFO_TUNING_STATUS):
+ * consigna aplicada, medida y salida del PID del lazo en prueba. */
+void prueba_estado(const Prueba *p, EstadoUgv *u);
 
 #endif

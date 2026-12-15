@@ -87,8 +87,9 @@ ATTITUDE, el eco de PARAM_SET y el **log de la SD en tramas `$GU`** (`cpu1/log_s
 `sdk/test/test_log_sd.c`, que escribe un `LOG_0000.TXT` que GRIFO abre sin tramas descartadas).
 **Eventos de la CPU0** (`cpu0/eventos_cpu0.c`, probado en el PC con `sdk/test/test_eventos_cpu0.c`):
 failsafes de enlace y de radio con su evento, pruebas de sintonización (`test_id`, consigna aplicada a
-las referencias, watchdog de 3 periodos, fin con el lazo 255) y consignas rechazadas.
+las referencias, watchdog de 3 periodos, fin con el lazo 255), consignas rechazadas y la respuesta
+`GRIFO_TUNING_STATUS` (la rellena la CPU0 en `ugv.sint`, la envía la CPU1).
 
-Falta: el resto de mensajes de telemetría (ICD 2b, también `GRIFO_TUNING_STATUS`), misión, comandos y configs
+Falta: el resto de mensajes de telemetría (ICD 2b), misión, comandos y configs
 en la CPU0, los umbrales de batería (evento 7), el fin de misión (evento 10),
 y la UART de la RPi4 en la CPU1.

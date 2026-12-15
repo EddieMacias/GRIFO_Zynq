@@ -159,6 +159,25 @@ static void enviar_respuesta(const McMensaje *m)
     anotar_en_log(&msg);
 }
 
+/* GRIFO_TUNING_STATUS (ICD 4.10): a 5 Hz mientras el modo es TUNING, una vez al salir y cada vez
+ * que cambia el estado del bypass (p. ej. una consigna rechazada fuera de TUNING).
+ * Los datos los rellena la CPU0 en ugv.sint (prueba_estado, cpu0/eventos_cpu0.c). */
+static void enviar_sintonizacion(void)
+{
+    static uint8_t modo_ant = 0xFFu, estado_ant = 0u;
+    const Sintonizacion *s = &ugv.sint;
+    mavlink_message_t msg;
+
+    if (ugv.estado.modo == 4u || modo_ant == 4u || s->estado != estado_ant) {
+        mavlink_msg_grifo_tuning_status_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u, ugv.estado.tick,
+                                             s->test_id, s->seq, s->lazo, s->estado, s->referencia,
+                                             s->medida, s->medida2, s->salida, s->salida2);
+        enviar(&msg);
+    }
+    modo_ant = ugv.estado.modo;
+    estado_ant = s->estado;
+}
+
 static void enviar_5hz(void)
 {
     mavlink_message_t msg;
@@ -167,6 +186,7 @@ static void enviar_5hz(void)
                               ugv.imu.roll * D2R, ugv.imu.pitch * D2R, ugv.fusion.rumbo_fusionado * D2R,
                               ugv.imu.p_dps * D2R, ugv.imu.q_dps * D2R, ugv.imu.r_dps * D2R);
     enviar(&msg);
+    enviar_sintonizacion();
     /* TODO: GLOBAL_POSITION_INT, UGV_CONTROL_STATUS, GRIFO_SENSOR_HEALTH (mismo patrón) */
 }
 

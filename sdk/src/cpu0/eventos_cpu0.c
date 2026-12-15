@@ -97,10 +97,13 @@ void prueba_iniciar(Prueba *p)
 {
     memset(p, 0, sizeof(*p));
     p->periodo = PERIODO_DEF;
+    p->lazo = GRIFO_TUNING_LOOP_NONE;
+    p->estado = GRIFO_TUNING_STATE_IDLE;
 }
 
-static void prueba_terminar(Prueba *p, EstadoUgv *u)
+static void prueba_terminar(Prueba *p, EstadoUgv *u, uint8_t estado)
 {
+    p->estado = estado;
     p->test_id = 0;
     p->lazo = GRIFO_TUNING_LOOP_NONE;
     u->estado.test_id = 0;             /* la CPU1 lo ve y graba "Fin de prueba" */
@@ -109,7 +112,7 @@ static void prueba_terminar(Prueba *p, EstadoUgv *u)
 uint8_t prueba_consigna(Prueba *p, EstadoUgv *u, const mavlink_grifo_tuning_setpoint_t *sp, uint32_t tick)
 {
     if (sp->loop == GRIFO_TUNING_LOOP_NONE) {          /* fin del bypass (también la PARADA) */
-        prueba_terminar(p, u);
+        prueba_terminar(p, u, GRIFO_TUNING_STATE_IDLE);
         return GRIFO_TUNING_STATE_IDLE;
     }
     if (u->estado.modo != MODO_TUNING || u->estado.bloqueo_ganancias != GRIFO_GAIN_LOCK_STATE_UNLOCKED ||
@@ -121,6 +124,7 @@ uint8_t prueba_consigna(Prueba *p, EstadoUgv *u, const mavlink_grifo_tuning_setp
                       : u->estado.bloqueo_ganancias != GRIFO_GAIN_LOCK_STATE_UNLOCKED
                         ? "Consigna rechazada: ganancias bloqueadas" : "Consigna rechazada: lazo no valido");
         }
+        if (p->test_id == 0u) { p->estado = GRIFO_TUNING_STATE_REJECTED; p->ultimo_id = sp->test_id; }  /* no tapa una prueba en curso */
         return GRIFO_TUNING_STATE_REJECTED;
     }
     if (sp->test_id != p->test_id) {                   /* prueba nueva */
@@ -135,6 +139,8 @@ uint8_t prueba_consigna(Prueba *p, EstadoUgv *u, const mavlink_grifo_tuning_setp
     p->referencia = sp->reference;
     p->aux = sp->aux;
     p->tick_ultima = tick;
+    p->estado = GRIFO_TUNING_STATE_ACTIVE;
+    p->ultimo_id = sp->test_id;
     u->estado.test_id = sp->test_id;
     return GRIFO_TUNING_STATE_ACTIVE;
 }
@@ -143,13 +149,14 @@ void prueba_vigilar(Prueba *p, EstadoUgv *u, uint32_t tick)
 {
     if (p->test_id == 0u) { u->estado.test_id = 0; return; }
     if (u->estado.modo != MODO_TUNING) {               /* la radio, un failsafe o GRIFO salió de TUNING */
-        prueba_terminar(p, u);
+        prueba_terminar(p, u, (u->estado.modo == MODO_MANUAL || u->rc.radio_perdida)
+                              ? GRIFO_TUNING_STATE_STOPPED_RC : GRIFO_TUNING_STATE_IDLE);
         return;
     }
     if (tick - p->tick_ultima > 3u * p->periodo) {     /* watchdog: 3 periodos sin consigna */
         ev_enviar(EVT_WATCHDOG_PRUEBA, SEV_CRITICA, "Watchdog de prueba: HOLD");
         u->estado.modo = MODO_HOLD;
-        prueba_terminar(p, u);
+        prueba_terminar(p, u, GRIFO_TUNING_STATE_STOPPED_WATCHDOG);
     }
 }
 
@@ -198,4 +205,63 @@ int prueba_aplicar(const Prueba *p, EstadoUgv *u)
         return 0;
     }
     return 1;
+}
+
+/* Diferencia de ángulos en -180..180 */
+static float dif_angulo(float a, float b)
+{
+    float d = a - b;
+    while (d > 180.0f) d -= 360.0f;
+    while (d < -180.0f) d += 360.0f;
+    return d;
+}
+
+void prueba_estado(const Prueba *p, EstadoUgv *u)
+{
+    Sintonizacion *s = &u->sint;
+    const float radio = u->config.radio_rueda > 0.0f ? u->config.radio_rueda : RADIO_RUEDA_DEF;
+    const float vl = u->motores.wl * radio, vr = u->motores.wr * radio;
+
+    s->test_id = p->ultimo_id;
+    s->seq = p->seq;
+    s->lazo = p->lazo;
+    s->estado = p->estado;
+    if (p->test_id == 0u) {            /* sin prueba: se conserva lo último (GRIFO ve dónde paró) */
+        return;
+    }
+    switch (p->lazo) {
+    case GRIFO_TUNING_LOOP_UGV_WHEEL_LEFT:
+        s->referencia = u->guiado.guiado_ruedaL_ref_out * radio;
+        s->medida = s->medida2 = vl;
+        s->salida = s->salida2 = u->control.control_ruedaL_pwm_out;
+        break;
+    case GRIFO_TUNING_LOOP_UGV_WHEEL_RIGHT:
+        s->referencia = u->guiado.guiado_ruedaR_ref_out * radio;
+        s->medida = s->medida2 = vr;
+        s->salida = s->salida2 = u->control.control_ruedaR_pwm_out;
+        break;
+    case GRIFO_TUNING_LOOP_UGV_SPEED:
+        s->referencia = u->guiado.guiado_vel_ref_out;
+        s->medida = vl;                                /* GRIFO dibuja las dos ruedas */
+        s->medida2 = vr;
+        s->salida = u->control.control_ruedaL_pwm_out;
+        s->salida2 = u->control.control_ruedaR_pwm_out;
+        break;
+    case GRIFO_TUNING_LOOP_UGV_STEERING:
+        if (u->ganancias.dir_variable == 0u) {         /* rumbo relativo al de inicio, como la consigna */
+            s->referencia = dif_angulo(u->guiado.guiado_heading_ref_out, p->psi_inicio);
+            s->medida = dif_angulo(u->fusion.rumbo_fusionado, p->psi_inicio);
+        } else if (u->ganancias.dir_variable == 1u) {
+            s->referencia = u->guiado.guiado_r_ref_out;
+            s->medida = u->imu.r_dps;
+        } else {
+            s->referencia = u->control.delta_ref;
+            s->medida = u->control.delta_estimado;
+        }
+        s->medida2 = s->medida;
+        s->salida = s->salida2 = u->control.delta_ref;  /* grados de rueda pedidos al servo */
+        break;
+    default:
+        break;
+    }
 }
