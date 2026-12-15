@@ -82,9 +82,13 @@ Mapa de memoria:
 ## Qué está hecho y qué falta
 
 Hecho (compila en C89; **no probado aún en la Zybo**): memoria compartida, arranque de la CPU1 (copiado de tu ASM_TEST1),
-GIC en la CPU0 y AXI INTC en la CPU1, semáforo de estado, colas, failsafe de enlace, HEARTBEAT, SYS_STATUS,
+GIC en la CPU0 y AXI INTC en la CPU1, semáforo de estado, colas, HEARTBEAT, SYS_STATUS,
 ATTITUDE, el eco de PARAM_SET y el **log de la SD en tramas `$GU`** (`cpu1/log_sd.c`; probado en el PC con
 `sdk/test/test_log_sd.c`, que escribe un `LOG_0000.TXT` que GRIFO abre sin tramas descartadas).
+**Eventos de la CPU0** (`cpu0/eventos_cpu0.c`, probado en el PC con `sdk/test/test_eventos_cpu0.c`):
+failsafes de enlace y de radio con su evento, pruebas de sintonización (`test_id`, consigna aplicada a
+las referencias, watchdog de 3 periodos, fin con el lazo 255) y consignas rechazadas.
 
-Falta: el resto de mensajes de telemetría (ICD 2b), misión, comandos y configs en la CPU0,
+Falta: el resto de mensajes de telemetría (ICD 2b, también `GRIFO_TUNING_STATUS`), misión, comandos y configs
+en la CPU0, los umbrales de batería (evento 7), el fin de misión (evento 10),
 y la UART de la RPi4 en la CPU1.

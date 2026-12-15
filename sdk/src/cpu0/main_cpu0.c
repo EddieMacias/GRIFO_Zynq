@@ -23,12 +23,15 @@
 #include "imu_cmp10a.h"
 #include "xuartlite_l.h"
 #include "perifericos_pl.h"
+#include "eventos_cpu0.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
 static XScuGic gic;
 static volatile uint32_t g_eventos;   /* ritmos pendientes (bits EV_*, timers_fit.h) */
 static ImuRx g_imu_rx;                /* lector de la IMU Yahboom CMP10A (ICD 10.2) */
+static Failsafes g_fs;                /* failsafes de enlace y radio (eventos_cpu0.c) */
+static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 4.10) */
 
 /* ---------------- tus funciones (vacías en el ejemplo) ---------------- */
 /* IMU: la interrupción de su UART Lite pasa cada byte al lector, con el tick. */
@@ -120,7 +123,10 @@ static void leer_sensores(void)
 }
 static void fusion_rumbo(void)   { }
 static void fsm_modo(void)       { }
-static void guiado(void)         { }
+/* Guiado: al alcanzar el último waypoint, avisar al log:
+ *   ev_enviar(EVT_MISION_COMPLETA, SEV_INFO, "Mision completa");
+ * (los "WPn alcanzado" los graba la CPU1 sola al ver cambiar guiado.wp_actual). */
+static void guiado(void)         { g_ugv.guiado.fuente_ref = g_ugv.estado.modo == 1u ? 0u : (g_ugv.estado.modo == 0u ? 2u : 1u); }
 static void control(void)        { }
 /* Motores (tus PWM_2KHZ_PULSE + pines F/R) y servo (tu STD_SERVO). En HOLD todo a 0 / centro. */
 static void escribir_pwm(void)
@@ -151,7 +157,9 @@ static void leer_bateria(void)
     g_ugv.salud.ultimo_tick[SENSOR_BIT_BAT] = b->tick_ultima;
     if (!b->sin_medida && b->pico_estado == 0u) g_ugv.salud.sensor_status |=  (uint16_t)(1u << SENSOR_BIT_BAT);
     else                                        g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_BAT);
-    /* TODO: filtro de 2 s, CELDAS, umbrales por celda (aviso/crítica/protección), restante_pct */
+    /* TODO: filtro de 2 s, CELDAS, umbrales por celda (aviso/crítica/protección), restante_pct.
+     *       Al cruzar cada umbral (una vez): ev_enviar(EVT_FS_BATERIA, SEV_AVISO o SEV_CRITICA,
+     *       "Bateria critica: RTL" / "Bateria: HOLD") y cambiar el modo. */
 }
 
 /* Mensajes de subida que llegan de la CPU1: aquí se aplican y se contesta el eco. */
@@ -178,10 +186,16 @@ static void atender_subida(const McMensaje *m)
         mc_resp_poner(&r);              /* la CPU1 lo enviará a GRIFO */
         break;
     }
-    /* TODO: MISSION_COUNT / MISSION_ITEM_INT, COMMAND_LONG, UGV_CONFIG_*, GRIFO_GAIN_LOCK,
-     *       GRIFO_TUNING_SETPOINT … con el mismo patrón: decode, aplicar, eco por mc_resp_poner.
-     *       TUNING_SETPOINT: poner g_ugv.estado.test_id (va al log $GUCTL; 0 al terminar la prueba).
-     *       Eventos para el log (failsafes): STATUSTEXT "E<código> <texto>" por mc_resp_poner (ICD 4.12). */
+    case MAVLINK_MSG_ID_GRIFO_TUNING_SETPOINT: {
+        /* Consigna de una prueba de sintonización (ICD 4.10). Pone g_ugv.estado.test_id, que va
+         * al log ($GUCTL) y hace que la CPU1 grabe "Inicio de prueba" / "Fin de prueba". */
+        mavlink_grifo_tuning_setpoint_t sp;
+        mavlink_msg_grifo_tuning_setpoint_decode(&msg, &sp);
+        (void)prueba_consigna(&g_prueba, &g_ugv, &sp, g_ugv.estado.tick);
+        break;
+    }
+    /* TODO: MISSION_COUNT / MISSION_ITEM_INT, COMMAND_LONG, UGV_CONFIG_*, GRIFO_GAIN_LOCK
+     *       … con el mismo patrón: decode, aplicar, eco por mc_resp_poner. */
     default:
         break;
     }
@@ -234,6 +248,7 @@ int main(void)
     reloj_iniciar();
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
+    prueba_iniciar(&g_prueba);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
     if (iniciar_gic() != 0) return -1;          /* antes de despertar a la CPU1 */
@@ -255,12 +270,11 @@ int main(void)
             g_ugv.estado.tick = reloj_ticks();
             while (mc_cmd_sacar(&m)) atender_subida(&m);
 
-            /* Failsafe de enlace: sin HEARTBEAT de GRIFO en 2 s → HOLD (en AUTO o TUNING). */
-            if (g_ugv.estado.tick - MC->hb_gcs_tick > 200u &&
-                (g_ugv.estado.modo == 2u || g_ugv.estado.modo == 4u))
-                g_ugv.estado.modo = 1u;
-
-            leer_sensores(); fusion_rumbo(); fsm_modo(); guiado(); control(); escribir_pwm();
+            leer_sensores(); fusion_rumbo(); fsm_modo();
+            failsafes_vigilar(&g_fs, &g_ugv, MC->hb_gcs_tick);   /* enlace y radio → HOLD + evento */
+            prueba_vigilar(&g_prueba, &g_ugv, g_ugv.estado.tick); /* watchdog y fin de prueba */
+            if (!prueba_aplicar(&g_prueba, &g_ugv)) guiado();      /* en TUNING manda la consigna */
+            control(); escribir_pwm();
 
             mc_publicar_estado(&g_ugv);
             mc_log_poner(&g_ugv);
