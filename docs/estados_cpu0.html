@@ -128,7 +128,7 @@ td:first-child{font-weight:800;color:var(--red);width:2.5em}
 <li>Tick<small><code>reloj_ticks()</code> → estado.tick</small></li>
 <li>Subida de GRIFO<small>vacía la cola de la CPU1: parámetros, consignas, modo y armado (COMMAND_ACK), misión; reintentos de la subida</small></li>
 <li>Sensores<small>IMU, encoders, radio (CH1, CH3, CH5, CH6); GPS pendiente</small></li>
-<li>Fusión<small>rumbo IMU + GPS (pendiente)</small></li>
+<li>Fusión<small>rumbo IMU + GPS (filtro complementario)</small></li>
 <li>FSM de modo<small>CH5 y CH6 con histéresis (capa 3); los comandos de GRIFO se atienden en el paso 2</small></li>
 <li>Failsafes<small>enlace y radio → HOLD + evento</small></li>
 <li class="tun">Prueba<small>watchdog y fin de la prueba</small></li>
@@ -204,10 +204,10 @@ const T=[
 ['1','arranque → HOLD','Siempre: el UGV arranca detenido. Si el interruptor está abajo, pasa a MANUAL; arriba no entra solo en AUTO.','hecho'],
 ['2','HOLD → MANUAL','CH5 abajo (< 1200 µs; sale por encima de 1250 µs).','hecho'],
 ['3','MANUAL → HOLD','CH5 al centro, o failsafe de radio: sin radio durante FSRC (1 s). Evento E6.','hecho'],
-['4','HOLD → AUTO','Al subir CH5, o comando de GRIFO (DO_SET_MODE o MISSION_START) con CH5 arriba. Exige enlace, armado, ganancias bloqueadas y misión cargada. Si no se puede: E18 con el motivo.','hecho'],
+['4','HOLD → AUTO','Al subir CH5, o comando de GRIFO (DO_SET_MODE o MISSION_START) con CH5 arriba. Exige enlace, armado, ganancias bloqueadas, misión cargada y rumbo válido (fusión inicializada). Si no se puede: E18 con el motivo.','hecho'],
 ['5','AUTO → HOLD','CH5 al centro, HOLD de GRIFO, failsafe de enlace (FSDATALINK, 2 s; E5), misión completa (E10) o batería en protección (E7).','hecho · falta batería (E7)'],
 ['6','AUTO → RTL','Comando RTL de GRIFO, o batería crítica (E7).','RTL hecho · falta batería'],
-['7','HOLD → RTL','Comando RTL de GRIFO con CH5 arriba, armado y Home cargado.','hecho'],
+['7','HOLD → RTL','Comando RTL de GRIFO con CH5 arriba, armado, Home cargado y rumbo válido.','hecho'],
 ['8','RTL → HOLD','HOLD de GRIFO, CH5 al centro, failsafe de enlace o llegada a Home (E19). En AUTO o RTL, 1 s sin posición GPS también para (E20).','hecho'],
 ['9','HOLD → TUNING','DO_SET_MODE TUNING con CH5 arriba, enlace, armado, radio presente y ganancias desbloqueadas.','hecho'],
 ['10','TUNING → HOLD','PARADA o HOLD de GRIFO, CH5 al centro, watchdog (3 periodos sin consigna, E16) o failsafe de enlace (E5) o de radio (E6).','hecho'],
@@ -221,4 +221,3 @@ const M=[
 ['TUNING','4','El guiado se salta: la consigna de GRIFO va directa al lazo en prueba (ruedas, velocidad o dirección). Se rellena GRIFO_TUNING_STATUS y el log sube a 100 Hz.']];
 document.querySelector('.modes').innerHTML=M.map(m=>`<div><small>modo ${m[1]}</small><b>${m[0]}</b><p style="margin:4px 0 0;font-size:15px">${m[2]}</p></div>`).join('');
 }</script>
-</html>

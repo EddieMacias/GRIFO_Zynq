@@ -60,6 +60,8 @@ int main(void)
     g_ugv.estado.bloqueo_ganancias = 1;
     CHK(fsm_comando(&f, &g_ugv, 0, 300, 0, 0) == 2 && strstr(ultimo, "Sin mision"), "AUTO sin misión: denegado");
     g_ugv.mision.n = 4;
+    CHK(fsm_comando(&f, &g_ugv, 0, 300, 0, 0) == 2 && strstr(ultimo, "Sin rumbo"), "AUTO sin rumbo: denegado");
+    g_ugv.fusion.rumbo_valido = 1;
     CHK(fsm_comando(&f, &g_ugv, 1, 300, 0, 0) == 2 && strstr(ultimo, "Sin enlace"), "AUTO sin enlace: denegado");
     CHK(fsm_comando(&f, &g_ugv, 0, 300, 0, 0) == 0 && MODO == 2, "MISSION_START → AUTO");
     CHK(fsm_comando(&f, &g_ugv, 0, 20, 0, 0) == 0 && MODO == 3, "RTL");

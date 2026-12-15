@@ -60,10 +60,11 @@ static const char *motivo_no(const FsmModo *f, const EstadoUgv *u, uint8_t modo,
     case MODO_AUTO:
         if (u->estado.bloqueo_ganancias != 1u) return "Ganancias sin bloquear";   /* LOCKED */
         if (u->mision.n < 2u) return "Sin mision cargada";
-        /* TODO: exigir u->fusion.rumbo_valido cuando esté la fusión */
+        if (!u->fusion.rumbo_valido) return "Sin rumbo: avanza unos metros";
         return 0;
     case MODO_RTL:
         if (u->mision.n < 1u) return "Sin Home";
+        if (!u->fusion.rumbo_valido) return "Sin rumbo: avanza unos metros";
         return 0;
     case MODO_TUNING:
         if (u->estado.bloqueo_ganancias != 0u) return "Ganancias bloqueadas";    /* UNLOCKED */

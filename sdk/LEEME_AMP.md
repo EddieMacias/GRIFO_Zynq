@@ -101,7 +101,10 @@ solo guarda los bytes y el tick de cada `$`; el bucle analiza GGA, RMC, GST y GS
 (GGA + RMC con la misma hora), la copia a `g_ugv.gps` y lleva el bit 1 de SENSOR STATUS (timeout 1.5 s).
 La CPU1 envía `GPS_RAW_INT` a 1 Hz. El F9P usa el mismo lector: define `DGPS_BASE` (o llama "DGPS" a su
 UART Lite en Vivado) y se conecta solo, con la ID 66.
+**Fusión del rumbo** (`cpu0/fusion_cpu0.c`, probada con `sdk/test/test_fusion_cpu0.c`): filtro complementario
+giróscopo + rumbo de avance del GPS (ICD 10.2), arranque con 3 épocas coincidentes, sesgo estimado parado y
+avanzando. AUTO y RTL exigen `rumbo_valido`: tras encender, avanza unos metros en MANUAL.
 
 Falta: el resto de mensajes de telemetría (ICD 2b), configs (UGV_CONFIG_*) y bloqueo de ganancias
-en la CPU0, la fusión del rumbo, los umbrales de batería (evento 7),
+en la CPU0, los umbrales de batería (evento 7),
 y la UART de la RPi4 en la CPU1.
