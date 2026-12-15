@@ -89,6 +89,8 @@ ATTITUDE, el eco de PARAM_SET y el **log de la SD en tramas `$GU`** (`cpu1/log_s
 failsafes de enlace y de radio con su evento, pruebas de sintonización (`test_id`, consigna aplicada a
 las referencias, watchdog de 3 periodos, fin con el lazo 255), consignas rechazadas y la respuesta
 `GRIFO_TUNING_STATUS` (la rellena la CPU0 en `ugv.sint`, la envía la CPU1).
+**FSM de modo** (`cpu0/modos_cpu0.c`, probada con `sdk/test/test_modos_cpu0.c`): interruptor CH5 y sentido CH6
+con histéresis, comandos de modo y armado de GRIFO con `COMMAND_ACK`, y el evento 18 con el motivo del rechazo.
 
 Falta: el resto de mensajes de telemetría (ICD 2b), misión, comandos y configs
 en la CPU0, los umbrales de batería (evento 7), el fin de misión (evento 10),

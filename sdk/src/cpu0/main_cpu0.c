@@ -24,6 +24,7 @@
 #include "xuartlite_l.h"
 #include "perifericos_pl.h"
 #include "eventos_cpu0.h"
+#include "modos_cpu0.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
@@ -32,6 +33,7 @@ static volatile uint32_t g_eventos;   /* ritmos pendientes (bits EV_*, timers_fi
 static ImuRx g_imu_rx;                /* lector de la IMU Yahboom CMP10A (ICD 10.2) */
 static Failsafes g_fs;                /* failsafes de enlace y radio (eventos_cpu0.c) */
 static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 4.10) */
+static FsmModo g_fsm;                 /* interruptor CH5 y comandos de GRIFO (modos_cpu0.c) */
 
 /* ---------------- tus funciones (vacías en el ejemplo) ---------------- */
 /* IMU: la interrupción de su UART Lite pasa cada byte al lector, con el tick. */
@@ -99,7 +101,7 @@ static void leer_radio(void)
         g_ugv.salud.frames_err[SENSOR_BIT_RC]++;
         g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_RC);
     }
-    /* TODO: modo_pedido (CH5) y sentido (CH6) con histéresis (ICD 10.6) */
+    /* modo_pedido (CH5) y sentido (CH6), con histéresis, los calcula fsm_modo_tick() */
 }
 
 static void leer_sensores(void)
@@ -122,7 +124,6 @@ static void leer_sensores(void)
     /* TODO: GPS (NMEA) */
 }
 static void fusion_rumbo(void)   { }
-static void fsm_modo(void)       { }
 /* Guiado: al alcanzar el último waypoint, avisar al log:
  *   ev_enviar(EVT_MISION_COMPLETA, SEV_INFO, "Mision completa");
  * (los "WPn alcanzado" los graba la CPU1 sola al ver cambiar guiado.wp_actual). */
@@ -186,6 +187,19 @@ static void atender_subida(const McMensaje *m)
         mc_resp_poner(&r);              /* la CPU1 lo enviará a GRIFO */
         break;
     }
+    case MAVLINK_MSG_ID_COMMAND_LONG: {
+        /* Modo (DO_SET_MODE, RTL, MISSION_START) y armado: la FSM decide y se contesta COMMAND_ACK */
+        mavlink_command_long_t c;
+        mavlink_message_t eco;
+        uint8_t res;
+        mavlink_msg_command_long_decode(&msg, &c);
+        res = fsm_comando(&g_fsm, &g_ugv, g_fs.enlace, c.command, c.param1, c.param2);
+        mavlink_msg_command_ack_pack(UGV_SYSID, UGV_COMPID, &eco, c.command, res, 0, 0, m->sysid, m->compid);
+        r.msgid = eco.msgid; r.len = eco.len; r.sysid = 0; r.compid = 0; r.reservado = 0;
+        memcpy(r.payload, _MAV_PAYLOAD(&eco), eco.len);
+        mc_resp_poner(&r);              /* la CPU1 lo envía y lo graba como $GUCMD */
+        break;
+    }
     case MAVLINK_MSG_ID_GRIFO_TUNING_SETPOINT: {
         /* Consigna de una prueba de sintonización (ICD 4.10). Pone g_ugv.estado.test_id, que va
          * al log ($GUCTL) y hace que la CPU1 grabe "Inicio de prueba" / "Fin de prueba". */
@@ -194,7 +208,7 @@ static void atender_subida(const McMensaje *m)
         (void)prueba_consigna(&g_prueba, &g_ugv, &sp, g_ugv.estado.tick);
         break;
     }
-    /* TODO: MISSION_COUNT / MISSION_ITEM_INT, COMMAND_LONG, UGV_CONFIG_*, GRIFO_GAIN_LOCK
+    /* TODO: MISSION_COUNT / MISSION_ITEM_INT, UGV_CONFIG_*, GRIFO_GAIN_LOCK
      *       … con el mismo patrón: decode, aplicar, eco por mc_resp_poner. */
     default:
         break;
@@ -249,6 +263,7 @@ int main(void)
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
     prueba_iniciar(&g_prueba);
+    fsm_iniciar(&g_fsm);
     g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
@@ -271,7 +286,8 @@ int main(void)
             g_ugv.estado.tick = reloj_ticks();
             while (mc_cmd_sacar(&m)) atender_subida(&m);
 
-            leer_sensores(); fusion_rumbo(); fsm_modo();
+            leer_sensores(); fusion_rumbo();
+            fsm_modo_tick(&g_fsm, &g_ugv, g_fs.enlace);              /* interruptor CH5 → modo */
             failsafes_vigilar(&g_fs, &g_ugv, MC->hb_gcs_tick);   /* enlace y radio → HOLD + evento */
             prueba_vigilar(&g_prueba, &g_ugv, g_ugv.estado.tick); /* watchdog y fin de prueba */
             if (!prueba_aplicar(&g_prueba, &g_ugv)) guiado();      /* en TUNING manda la consigna */
