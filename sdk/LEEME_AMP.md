@@ -107,7 +107,13 @@ avanzando. AUTO y RTL exigen `rumbo_valido`: tras encender, avanza unos metros e
 **Batería** (`cpu0/bateria_cpu0.c`, probada con `sdk/test/test_bateria_cpu0.c`): filtro de 2 s, celdas 3S/6S,
 aviso, crítica (AUTO → RTL) y protección (HOLD) tras 3 s seguidos, evento 7, % restante y compensación
 de voltaje del PWM con `MOTORVNOM`.
+**Telemetría** (`cpu1/main_cpu1.c`, probada con `sdk/test/test_telemetria_cpu1.c`, que captura y decodifica
+lo que sale por el XBee): a 5 Hz ATTITUDE, GLOBAL_POSITION_INT, UGV_CONTROL_STATUS y GRIFO_SENSOR_HEALTH; a 1 Hz
+HEARTBEAT, SYS_STATUS, GPS_RAW_INT, SERVO_OUTPUT_RAW, MISSION_CURRENT, NAV_CONTROLLER_OUTPUT, RC_CHANNELS, VFR_HUD,
+GRIFO_TIME_SYNC, GRIFO_LINK_STATS, GRIFO_GAIN_LOCK_STATUS y GRIFO_GNSS_SELECT; responde TIMESYNC. Unos 1,3 kB/s
+(12 % de la UART). La salida va por un anillo de 4 KB que vacía la interrupción del XBee: la CPU1 no espera
+a la UART. La CPU1 también usa `math.h`: añade `m` a sus librerías del enlazador, como en la CPU0.
 
-Falta: el resto de mensajes de telemetría (ICD 2b), configs (UGV_CONFIG_*) y bloqueo de ganancias
+Falta: configs (UGV_CONFIG_*) y bloqueo de ganancias
 en la CPU0,
 y la UART de la RPi4 en la CPU1.

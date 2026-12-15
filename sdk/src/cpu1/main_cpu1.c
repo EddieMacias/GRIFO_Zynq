@@ -16,6 +16,7 @@
  * ============================================================================= */
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 #include "xparameters.h"
 #include "xintc.h"
 #include "xil_exception.h"
@@ -35,6 +36,8 @@ static EstadoUgv ugv;                 /* copia local del estado publicado por la
 static Enlace enlace;                 /* estadísticas del XBee (las lleva la CPU1) */
 static BatRx g_bat_rx;                /* lector de la trama $BAT de la Pico (ICD 10.7) */
 static Bateria bat;                   /* lo que se publica a la CPU0 */
+static mavlink_status_t g_st;         /* estado del parser MAVLink */
+#define NOMBRE_UGV "GRIFO-UGV1"
 
 /* Para el log de la SD: lo que llegó de GRIFO, hasta que la CPU0 lo acepta o lo rechaza (eco) */
 static Mision   mis_rx;               /* ítems de la misión según llegan (MISSION_COUNT + MISSION_ITEM_INT) */
@@ -47,6 +50,22 @@ static float    cmd_p1, cmd_p2;
 static volatile uint8_t  rx_buf[RX_N];
 static volatile uint32_t rx_cabeza, rx_cola;
 
+/* Bytes hacia el XBee: enviar() los mete en el anillo y la interrupción de la UART (FIFO de
+ * salida vacío) los va sacando de 16 en 16. Así la CPU1 nunca espera a la UART. */
+#define TX_N 4096u
+static volatile uint8_t  tx_buf[TX_N];
+static volatile uint32_t tx_cabeza, tx_cola;
+static uint32_t tx_pico;               /* ocupación máxima del anillo en el último segundo */
+
+static void tx_rellenar(void)          /* con las interrupciones enmascaradas o desde la ISR */
+{
+    while (tx_cola != tx_cabeza &&
+           !(XUartLite_ReadReg(XBEE_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_TX_FIFO_FULL)) {
+        XUartLite_WriteReg(XBEE_BASE, XUL_TX_FIFO_OFFSET, tx_buf[tx_cola & (TX_N - 1u)]);
+        tx_cola++;
+    }
+}
+
 static void isr_xbee(void *p)
 {
     u32 sr;
@@ -58,6 +77,7 @@ static void isr_xbee(void *p)
         rx_buf[rx_cabeza & (RX_N - 1u)] = (uint8_t)XUartLite_ReadReg(XBEE_BASE, XUL_RX_FIFO_OFFSET);
         rx_cabeza++;
     }
+    tx_rellenar();                     /* la misma interrupción avisa de "FIFO de salida vacío" */
 }
 
 /* Batería: la interrupción de su UART Lite pasa cada byte al lector de $BAT. */
@@ -106,7 +126,19 @@ static void enviar(const mavlink_message_t *msg)
 {
     uint8_t buf[MAVLINK_MAX_PACKET_LEN];
     uint16_t n = mavlink_msg_to_send_buffer(buf, msg), i;
-    for (i = 0; i < n; i++) XUartLite_SendByte(XBEE_BASE, buf[i]);
+    uint32_t ocupado;
+
+    Xil_ExceptionDisable();
+    ocupado = tx_cabeza - tx_cola;
+    if (ocupado + n > TX_N) {                         /* no cabe: se descarta el mensaje entero */
+        enlace.tx_descartados++;
+        Xil_ExceptionEnable();
+        return;
+    }
+    for (i = 0; i < n; i++) { tx_buf[tx_cabeza & (TX_N - 1u)] = buf[i]; tx_cabeza++; }
+    if (ocupado + n > tx_pico) tx_pico = ocupado + n;
+    tx_rellenar();                                    /* arranca si la UART estaba parada */
+    Xil_ExceptionEnable();
 }
 
 /* Lo que la CPU0 aceptó o rechazó va al log de la SD (ICD 4.12) */
@@ -179,6 +211,41 @@ static void enviar_sintonizacion(void)
     estado_ant = s->estado;
 }
 
+/* Ángulo en centésimas de grado 0..35999 (65535 = sin dato) */
+static uint16_t cdeg(float grados, int valido)
+{
+    if (!valido || grados < 0.0f) return 65535u;
+    return (uint16_t)((uint32_t)(grados * 100.0f + 0.5f) % 36000u);
+}
+
+/* Bits que pone la CPU1: XBEE (0) por el HEARTBEAT de GRIFO; RPI (5) cuando esté su receptor. */
+#define SENSORES_DEF  0x01CFu   /* XBEE, GPS, IMU, RC, ENC_R, ENC_L, BAT instalados */
+static void enviar_salud(mavlink_message_t *msg)
+{
+    SensorStatus *sa = &ugv.salud;
+    uint32_t t = reloj_ticks(), fs = ugv.config.fs_datalink > 0.0f ? (uint32_t)(ugv.config.fs_datalink * 100.0f) : 200u;
+    uint16_t presentes = sa->sensores_instalados ? sa->sensores_instalados : SENSORES_DEF;
+
+    if (sa->frames_ok[SENSOR_BIT_DGPS]) presentes |= (uint16_t)(1u << SENSOR_BIT_DGPS);   /* llegó el F9P */
+    if (enlace.ultimo_heartbeat_gcs_tick && t - enlace.ultimo_heartbeat_gcs_tick <= fs)
+         sa->sensor_status |=  (uint16_t)(1u << SENSOR_BIT_XBEE);
+    else sa->sensor_status &= (uint16_t)~(1u << SENSOR_BIT_XBEE);
+    sa->frames_ok[SENSOR_BIT_XBEE]  = (uint16_t)enlace.rx_paquetes;
+    sa->frames_err[SENSOR_BIT_XBEE] = (uint16_t)enlace.rx_errores_crc;
+    mavlink_msg_grifo_sensor_health_pack(UGV_SYSID, UGV_COMPID, msg, ugv.estado.tick * 10u,
+                                         presentes, sa->sensor_status, sa->frames_ok, sa->frames_err);
+    enviar(msg);
+}
+
+/* Distancia horizontal entre dos posiciones (m), tierra plana: vale para pocos km. */
+static double distancia_m(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2)
+{
+    const double k = 0.011131949;                     /* m por 1e-7 grados de latitud */
+    double dn = (double)(la2 - la1) * k;
+    double de = (double)(lo2 - lo1) * k * cos((double)la1 * 1.745329252e-9);
+    return sqrt(dn * dn + de * de);
+}
+
 static void enviar_5hz(void)
 {
     mavlink_message_t msg;
@@ -187,8 +254,33 @@ static void enviar_5hz(void)
                               ugv.imu.roll * D2R, ugv.imu.pitch * D2R, ugv.fusion.rumbo_fusionado * D2R,
                               ugv.imu.p_dps * D2R, ugv.imu.q_dps * D2R, ugv.imu.r_dps * D2R);
     enviar(&msg);
+    {   /* GLOBAL_POSITION_INT: posición del GPS, velocidad N/E desde el cog, hdg = rumbo fusionado */
+        const Gps *g = &ugv.gps;
+        int16_t vx = 0, vy = 0;
+        if (g->cog_deg >= 0.0f) {
+            vx = (int16_t)(g->vel_suelo_ms * 100.0f * cosf(g->cog_deg * D2R));
+            vy = (int16_t)(g->vel_suelo_ms * 100.0f * sinf(g->cog_deg * D2R));
+        }
+        mavlink_msg_global_position_int_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u,
+                                             g->latitude_e7, g->longitude_e7, (int32_t)(g->altitude_m * 1000.0f), 0,
+                                             vx, vy, 0, cdeg(ugv.fusion.rumbo_fusionado, ugv.fusion.rumbo_valido));
+        enviar(&msg);
+    }
+    {   /* UGV_CONTROL_STATUS (42500): referencias y medidas del mismo tick */
+        const Guiado *gd = &ugv.guiado;
+        const Control *k = &ugv.control;
+        mavlink_msg_ugv_control_status_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u, ugv.estado.tick, 0,
+                                            gd->guiado_vel_ref_out, gd->guiado_kappa_ref_out, k->delta_ref,
+                                            gd->guiado_ruedaL_ref_out, gd->guiado_ruedaR_ref_out,
+                                            ugv.motores.wl, ugv.motores.wr,
+                                            (int16_t)(k->control_ruedaL_pwm_out * 10.0f), (int16_t)(k->control_ruedaR_pwm_out * 10.0f),
+                                            k->control_heading_pwm_out, ugv.motores.v,
+                                            gd->guiado_heading_ref_out, ugv.fusion.rumbo_fusionado,
+                                            gd->guiado_r_ref_out, ugv.imu.r_dps, gd->fuente_ref);
+        enviar(&msg);
+    }
+    enviar_salud(&msg);
     enviar_sintonizacion();
-    /* TODO: GLOBAL_POSITION_INT, UGV_CONTROL_STATUS, GRIFO_SENSOR_HEALTH (mismo patrón) */
 }
 
 static void enviar_1hz(void)
@@ -215,7 +307,72 @@ static void enviar_1hz(void)
                                      0, 0, 0);
         enviar(&msg);
     }
-    /* TODO: GRIFO_TIME_SYNC, GRIFO_LINK_STATS, RC_CHANNELS, … (ICD 2b) */
+    {   /* SERVO_OUTPUT_RAW: 1 motor izq., 2 motor der. (1500 ± 5 µs por %), 3 servo en µs */
+        const Control *k = &ugv.control;
+        mavlink_msg_servo_output_raw_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10000u, 0,
+                                          (uint16_t)(1500.0f + 5.0f * k->control_ruedaL_pwm_out),
+                                          (uint16_t)(1500.0f + 5.0f * k->control_ruedaR_pwm_out),
+                                          k->control_heading_pwm_out, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        enviar(&msg);
+    }
+    {   /* MISSION_CURRENT: estado 1 sin misión, 2 sin empezar, 3 en curso, 4 pausada, 5 completa */
+        const uint16_t n = ugv.mision.n, k = ugv.guiado.wp_actual;
+        uint8_t est = (n < 2u) ? 1u : (k >= n ? 5u : (ugv.estado.modo == 2u ? 3u : (k > 1u ? 4u : 2u)));
+        mavlink_msg_mission_current_pack(UGV_SYSID, UGV_COMPID, &msg, k, n, est, 0, ugv.mision.crc, 0, 0);
+        enviar(&msg);
+    }
+    {   /* NAV_CONTROLLER_OUTPUT: rumbo de referencia, rumbo al WP, distancia, error de velocidad y transversal */
+        const Guiado *gd = &ugv.guiado;
+        float d = gd->dist_wp_m;
+        mavlink_msg_nav_controller_output_pack(UGV_SYSID, UGV_COMPID, &msg, 0.0f, 0.0f,
+                                               (int16_t)gd->guiado_heading_ref_out, (int16_t)gd->rumbo_wp_deg,
+                                               (uint16_t)(d < 0.0f ? 0.0f : (d > 65535.0f ? 65535.0f : d)), 0.0f,
+                                               gd->guiado_vel_ref_out - ugv.motores.v, gd->xte_m);
+        enviar(&msg);
+    }
+    {   /* RC_CHANNELS: CH1–CH6 de la Futaba; rssi 0 con la radio perdida, 255 = desconocido */
+        const uint16_t *c = ugv.rc.pwm_ch;
+        mavlink_msg_rc_channels_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u, 6,
+                                     c[0], c[1], c[2], c[3], c[4], c[5],
+                                     65535u, 65535u, 65535u, 65535u, 65535u, 65535u,
+                                     65535u, 65535u, 65535u, 65535u, 65535u, 65535u,
+                                     (uint8_t)(ugv.rc.radio_perdida ? 0u : 255u));
+        enviar(&msg);
+    }
+    {   /* VFR_HUD: velocidad de los encoders y del GPS, rumbo fusionado, acelerador = media |PWM| */
+        const Control *k = &ugv.control;
+        float acel = 0.5f * (fabsf(k->control_ruedaL_pwm_out) + fabsf(k->control_ruedaR_pwm_out));
+        mavlink_msg_vfr_hud_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.motores.v, ugv.gps.vel_suelo_ms,
+                                 (int16_t)ugv.fusion.rumbo_fusionado, (uint16_t)(acel > 100.0f ? 100.0f : acel),
+                                 ugv.gps.altitude_m, 0.0f);
+        enviar(&msg);
+    }
+    if (ugv.gps.utc_us != 0u) {   /* GRIFO_TIME_SYNC sin PPS (ICD 10.1): hora de la época + su tick, clk_hz = 0 */
+        mavlink_msg_grifo_time_sync_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.gps.utc_us, ugv.gps.tick_epoca, 0, 0);
+        enviar(&msg);
+    }
+    {   /* GRIFO_LINK_STATS: lo que ve el UGV del enlace */
+        uint8_t pico = (uint8_t)(tx_pico * 100u / TX_N);
+        tx_pico = 0;
+        mavlink_msg_grifo_link_stats_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u,
+                                          enlace.rx_paquetes, enlace.rx_perdidos, enlace.rx_errores_crc,
+                                          enlace.uart_desbordes, enlace.tx_descartados, pico);
+        enviar(&msg);
+    }
+    /* GRIFO_GAIN_LOCK_STATUS: estado del bloqueo (el cálculo del CRC actual llega con GRIFO_GAIN_LOCK) */
+    mavlink_msg_grifo_gain_lock_status_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u,
+                                            ugv.estado.bloqueo_ganancias, ugv.estado.crc_ganancias,
+                                            ugv.estado.crc_ganancias, NOMBRE_UGV);
+    enviar(&msg);
+    {   /* GRIFO_GNSS_SELECT: el guiado usa el M9N (GPS1); diferencia con el F9P si los dos tienen fix */
+        const Gps *a = &ugv.gps, *b = &ugv.dgps;
+        uint32_t dif = 0xFFFFFFFFu;
+        if (a->gps_fix >= 3u && b->gps_fix >= 3u)
+            dif = (uint32_t)(distancia_m(a->latitude_e7, a->longitude_e7, b->latitude_e7, b->longitude_e7) * 100.0 + 0.5);
+        mavlink_msg_grifo_gnss_select_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u,
+                                           (uint8_t)(a->gps_fix >= 3u ? 1u : 0u), dif);
+        enviar(&msg);
+    }
 }
 
 /* ---------------- recepción ---------------- */
@@ -223,7 +380,22 @@ static void procesar(const mavlink_message_t *msg)
 {
     McMensaje m;
     enlace.rx_paquetes++;
+    if (enlace.rx_paquetes > 1u) {                       /* saltos en la secuencia de GRIFO */
+        uint8_t salto = (uint8_t)(msg->seq - enlace.ultima_seq_gcs - 1u);
+        if (salto < 128u) enlace.rx_perdidos += salto;
+    }
+    enlace.ultima_seq_gcs = msg->seq;
 
+    if (msg->msgid == MAVLINK_MSG_ID_TIMESYNC) {         /* latencia: GRIFO pide (tc1 = 0) y el UGV responde */
+        mavlink_message_t r;
+        if (mavlink_msg_timesync_get_tc1(msg) == 0) {
+            int64_t ahora_ns = (int64_t)reloj_ticks() * 10000000LL;
+            mavlink_msg_timesync_pack(UGV_SYSID, UGV_COMPID, &r, ahora_ns, mavlink_msg_timesync_get_ts1(msg),
+                                      msg->sysid, msg->compid);
+            enviar(&r);
+        }
+        return;
+    }
     if (msg->msgid == MAVLINK_MSG_ID_HEARTBEAT) {
         if (mavlink_msg_heartbeat_get_type(msg) == MAV_TYPE_GCS) {
             MC->hb_gcs_tick = reloj_ticks();           /* failsafe de enlace de la CPU0 */
@@ -267,6 +439,22 @@ static void procesar(const mavlink_message_t *msg)
     if (mc_cmd_poner(&m) != 0) enlace.tx_descartados++;   /* la CPU0 no da abasto */
 }
 
+/* Como mavlink_parse_char(), pero contando los paquetes con CRC mal (GRIFO_LINK_STATS.rx_crc_errors). */
+static int leer_byte(uint8_t c, mavlink_message_t *msg)
+{
+    uint8_t r = mavlink_frame_char(MAVLINK_COMM_0, c, msg, &g_st);
+    if (r == MAVLINK_FRAMING_BAD_CRC || r == MAVLINK_FRAMING_BAD_SIGNATURE) {
+        mavlink_message_t *rx = mavlink_get_channel_buffer(MAVLINK_COMM_0);
+        mavlink_status_t *st = mavlink_get_channel_status(MAVLINK_COMM_0);
+        enlace.rx_errores_crc++;
+        st->msg_received = MAVLINK_FRAMING_INCOMPLETE;
+        st->parse_state = MAVLINK_PARSE_STATE_IDLE;
+        if (c == MAVLINK_STX) { st->parse_state = MAVLINK_PARSE_STATE_GOT_STX; rx->len = 0; mavlink_start_checksum(rx); }
+        return 0;
+    }
+    return r == MAVLINK_FRAMING_OK;
+}
+
 /* Igual que en tu ARM1 de ASM_TEST1: XIntc en modo real + excepción IRQ de la CPU1. */
 static int iniciar_intc(void)
 {
@@ -295,7 +483,6 @@ int main(void)
 {
     uint32_t ev, visto_tick = 0, t, t_ant = 0;
     mavlink_message_t msg;
-    mavlink_status_t st;
     McMensaje m;
     EstadoUgv foto;
     uint8_t b;
@@ -311,13 +498,13 @@ int main(void)
     if (iniciar_intc() != 0) return -2;
     MC->cpu1_listo = 1;                 /* los FIT ya corren desde el reset: solo avisamos */
     /* Log de la SD (ICD 4.12). Sin tarjeta, el UGV funciona igual, sin log. TODO: LOG_HZ guardado y nombre del vehículo */
-    (void)log_sd_abrir(GRIFO_FW, "GRIFO-UGV1", 20u, reloj_ticks());
+    (void)log_sd_abrir(GRIFO_FW, NOMBRE_UGV, 20u, reloj_ticks());
 
     for (;;) {
         while (rx_cola != rx_cabeza) {                       /* 1. bytes recibidos */
             b = rx_buf[rx_cola & (RX_N - 1u)];
             rx_cola++;
-            if (mavlink_parse_char(MAVLINK_COMM_0, b, &msg, &st)) procesar(&msg);
+            if (leer_byte(b, &msg)) procesar(&msg);
         }
 
         Xil_ExceptionDisable();
