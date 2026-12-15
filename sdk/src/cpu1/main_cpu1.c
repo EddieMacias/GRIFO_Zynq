@@ -162,6 +162,7 @@ static void procesar(const mavlink_message_t *msg)
     if (mc_cmd_poner(&m) != 0) enlace.tx_descartados++;   /* la CPU0 no da abasto */
 }
 
+/* Una línea CSV por tick en CTRL_nnnn.CSV, con el formato del ICD 4.12 (GRIFO lo abre en Análisis → Log) */
 static void log_sd_escribir(const EstadoUgv *e) { (void)e; /* TODO: xilffs (FatFs) */ }
 
 /* Igual que en tu ARM1 de ASM_TEST1: XIntc en modo real + excepción IRQ de la CPU1. */
