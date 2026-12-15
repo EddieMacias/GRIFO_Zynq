@@ -88,6 +88,12 @@ static void leer_bateria(void)
         Xil_ExceptionEnable();
     }
     b->sin_medida = (uint8_t)(g_ugv.estado.tick - b->tick_ultima > 100u || b->tick_ultima == 0u);
+    /* System Health: bit 8 (BAT) de SENSOR STATUS, 16 bits desde la v0.16.0 */
+    g_ugv.salud.frames_ok[SENSOR_BIT_BAT]  = (uint16_t)b->tramas_ok;
+    g_ugv.salud.frames_err[SENSOR_BIT_BAT] = (uint16_t)b->tramas_err;
+    g_ugv.salud.ultimo_tick[SENSOR_BIT_BAT] = b->tick_ultima;
+    if (!b->sin_medida && b->pico_estado == 0u) g_ugv.salud.sensor_status |=  (uint16_t)(1u << SENSOR_BIT_BAT);
+    else                                        g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_BAT);
     if (b->sin_medida) { b->i_ca = -1; b->restante_pct = -1; }
     /* TODO: filtro de 2 s, CELDAS, umbrales por celda (aviso/crítica/protección), restante_pct */
 }
