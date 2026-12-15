@@ -78,6 +78,15 @@
 #  endif
 #endif
 
+/* Tu IP MAINLOOP_COUNTER (contador de 100 Hz): la hora común de las dos CPU (reloj.h). */
+#ifndef MAINLOOP_BASE
+#  ifdef XPAR_MAINLOOP_COUNTER_0_S00_AXI_BASEADDR
+#    define MAINLOOP_BASE XPAR_MAINLOOP_COUNTER_0_S00_AXI_BASEADDR
+#  else
+#    define MAINLOOP_BASE 0x43CE0000u   /* cópiala del Address Editor */
+#  endif
+#endif
+
 /* Dirección donde empieza el programa de la CPU1 (la de su linker script, ver LEEME_AMP.md). */
 #define CPU1_INICIO 0x04000000u   /* ARM1: ORIGIN de su lscript.ld (igual que ASM_TEST1) */
 

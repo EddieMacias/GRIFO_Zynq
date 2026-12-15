@@ -22,7 +22,7 @@
  * Regla de oro (en vez de un cerrojo): CADA PALABRA LA ESCRIBE UN SOLO NÚCLEO.
  *   - El "semáforo": CPU0 escribe en 'tick' el último tick que publicó. La CPU1
  *     compara con el que vio: si cambió, hay estado nuevo.
- *   - Los tiempos (hb_gcs_tick…) se miden con reloj_ticks() (Global Timer del PS),
+ *   - Los tiempos (hb_gcs_tick…) se miden con reloj_ticks() (tu IP MAINLOOP_COUNTER, 100 Hz),
  *     que los dos núcleos leen igual (reloj.h).
  *   - Datos grandes (estado del UGV): con contador de secuencia (seqlock). CPU0 lo pone
  *     impar mientras escribe y par al terminar; CPU1 copia y repite si cambió a mitad.

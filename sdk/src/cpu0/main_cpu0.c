@@ -22,6 +22,7 @@
 #include "memoria_compartida.h"
 #include "imu_cmp10a.h"
 #include "xuartlite_l.h"
+#include "perifericos_pl.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
@@ -39,6 +40,65 @@ static void isr_imu(void *p)
         imu_byte(&g_imu_rx, (uint8_t)XUartLite_ReadReg(IMU_BASE, XUL_RX_FIFO_OFFSET), t);
 }
 
+/* Cuentas ×4 por vuelta de rueda. Tu main.c de prueba usa 679,2 (rpm = cuentas·60·1000/(100·679,2)).
+ * Si GRIFO envía UGV_CONFIG_GEOMETRY, se usa 4 · encoder_cpr · reduccion. */
+#define ENC_CUENTAS_VUELTA_DEF 679.2f
+#define RADIO_RUEDA_DEF        0.055f     /* rueda de 11 cm */
+#define DOS_PI                 6.2831853f
+
+/* Encoders (tu GEARMOTOR_DECODER): cuentas en la ventana de 100 ms, SIN signo.
+ * El sentido se toma del último PWM pedido a cada motor (hasta que el IP dé el signo). */
+static int8_t g_sentido_l = 1, g_sentido_r = 1;
+
+static void leer_encoders(void)
+{
+    const ConfigUgv *c = &g_ugv.config;
+    float cpv = (c->encoder_cpr != 0u && c->reduccion > 0.0f)
+                ? 4.0f * (float)c->encoder_cpr * c->reduccion : ENC_CUENTAS_VUELTA_DEF;
+    float radio = c->radio_rueda > 0.0f ? c->radio_rueda : RADIO_RUEDA_DEF;
+    uint16_t nr = enc_leer_r(), nl = enc_leer_l();
+
+    g_ugv.motores.cuentas_r = (int32_t)nr * g_sentido_r;      /* cuentas de la última ventana */
+    g_ugv.motores.cuentas_l = (int32_t)nl * g_sentido_l;
+    g_ugv.motores.wr = (float)g_ugv.motores.cuentas_r / cpv / ENC_VENTANA_S * DOS_PI;   /* rad/s */
+    g_ugv.motores.wl = (float)g_ugv.motores.cuentas_l / cpv / ENC_VENTANA_S * DOS_PI;
+    g_ugv.motores.v  = 0.5f * (g_ugv.motores.wr + g_ugv.motores.wl) * radio;
+    g_ugv.salud.frames_ok[SENSOR_BIT_ENC_R]++;
+    g_ugv.salud.frames_ok[SENSOR_BIT_ENC_L]++;
+    /* TODO: "encoder sin señal" (PWM pedido y 0 cuentas durante 0,3 s → HOLD, ICD 10.3) */
+}
+
+/* Radio (tus RX_RCV_0..4 = CH1..CH5). El ICD usa CH6 para el sentido en MANUAL y el PCB solo
+ * tiene 5 entradas: enchufa el cable RX4 del PCB en la salida CH6 del R7008SB (CH4 no se usa).
+ * Así el IP RX_RCV_3 mide CH6. Si prefieres no hacerlo, pon RC_RX4_ES_CH6 a 0. */
+#ifndef RC_RX4_ES_CH6
+#  define RC_RX4_ES_CH6 1
+#endif
+static void leer_radio(void)
+{
+    RadioControl *r = &g_ugv.rc;
+    r->pwm_ch[0] = rc_leer_us(1u);
+    r->pwm_ch[1] = rc_leer_us(2u);
+    r->pwm_ch[2] = rc_leer_us(3u);
+#if RC_RX4_ES_CH6
+    r->pwm_ch[3] = 0u;
+    r->pwm_ch[5] = rc_leer_us(4u);
+#else
+    r->pwm_ch[3] = rc_leer_us(4u);
+    r->pwm_ch[5] = 0u;
+#endif
+    r->pwm_ch[4] = rc_leer_us(5u);
+    r->radio_perdida = (uint8_t)(r->pwm_ch[2] < 1000u);   /* CH3 con failsafe a ~950 µs o sin pulso */
+    if (!r->radio_perdida) {
+        g_ugv.salud.frames_ok[SENSOR_BIT_RC]++;
+        g_ugv.salud.sensor_status |= (uint16_t)(1u << SENSOR_BIT_RC);
+    } else {
+        g_ugv.salud.frames_err[SENSOR_BIT_RC]++;
+        g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_RC);
+    }
+    /* TODO: modo_pedido (CH5) y sentido (CH6) con histéresis (ICD 10.6) */
+}
+
 static void leer_sensores(void)
 {
     if (g_imu_rx.nueva) {                       /* medida de la IMU (100 Hz) */
@@ -54,13 +114,31 @@ static void leer_sensores(void)
     }
     g_ugv.salud.frames_ok[SENSOR_BIT_IMU]  = (uint16_t)g_imu_rx.tramas_ok;
     g_ugv.salud.frames_err[SENSOR_BIT_IMU] = (uint16_t)g_imu_rx.tramas_err;
-    /* TODO: GPS (NMEA), encoders, radio */
+    leer_encoders();
+    leer_radio();
+    /* TODO: GPS (NMEA) */
 }
 static void fusion_rumbo(void)   { }
 static void fsm_modo(void)       { }
 static void guiado(void)         { }
 static void control(void)        { }
-static void escribir_pwm(void)   { }
+/* Motores (tus PWM_2KHZ_PULSE + pines F/R) y servo (tu STD_SERVO). En HOLD todo a 0 / centro. */
+static void escribir_pwm(void)
+{
+    const Control *k = &g_ugv.control;
+    int16_t l = 0, r = 0;
+    uint16_t servo = g_ugv.config.pwm_centro ? g_ugv.config.pwm_centro : 1500u;
+
+    if (g_ugv.estado.modo != 1u) {                              /* 1 = HOLD */
+        l = (int16_t)(k->control_ruedaL_pwm_out * 10.0f);       /* % → milésimas */
+        r = (int16_t)(k->control_ruedaR_pwm_out * 10.0f);
+        if (k->control_heading_pwm_out != 0u) servo = k->control_heading_pwm_out;
+    }
+    if (l > 0) g_sentido_l = 1; else if (l < 0) g_sentido_l = -1;
+    if (r > 0) g_sentido_r = 1; else if (r < 0) g_sentido_r = -1;
+    motores_escribir(l, r);
+    servo_escribir_us(servo);
+}
 /* 10 Hz: la batería la lee la CPU1 (Pico + INA226) y la publica en la OCM. La CPU0 la copia
  * para sus failsafes (umbrales por celda, volver a Home, HOLD) y para el System Health. */
 static void leer_bateria(void)

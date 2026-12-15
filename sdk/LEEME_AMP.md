@@ -16,7 +16,7 @@ se hacen igual que allí.
 Cada CPU tiene **sus propios timers**: IP `fit_timer` de Xilinx en la PL, uno por ritmo, como en
 ASM_TEST1 (parámetros en `hdl/LEEME.md` y `comun/timers_fit.h`). Los seis usan FCLK_CLK1 = 1 MHz y el
 mismo reset, así que las dos CPU van en fase sin interrupciones entre ellas. La **hora** común
-(`reloj_ticks()`, ticks de 10 ms) es el Global Timer del PS (`comun/reloj.h`).
+(`reloj_ticks()`, ticks de 10 ms) es tu IP MAINLOOP_COUNTER, que las dos CPU leen por AXI (`comun/reloj.h`).
 
 ## Cómo se hablan (`comun/memoria_compartida.h`)
 
@@ -53,7 +53,7 @@ Mapa de memoria:
    (como `axi_uartlite_ARM_1` en ASM_TEST1). En ASM_TEST1 no pusiste `-DUSE_AMP=1` y funcionó;
    si la CPU0 se cuelga cuando arranca la CPU1, añádelo en *drivers → cpu_cortexa9 → extra_compiler_flags*.
 6. **Aplicación de la CPU0:** *Application Project* → `ps7_cortexa9_0`, BSP del paso 4, *Empty Application*.
-   Importa `cpu0/` y `comun/`. Añade las rutas `mavlink` y `mavlink/c` (ver `src/LEEME.md`).
+   Importa `cpu0/` (incluye `perifericos_pl.h`, los drivers de tus IP) y `comun/`. Añade las rutas `mavlink` y `mavlink/c` (ver `src/LEEME.md`).
 7. **Aplicación de la CPU1:** igual con `ps7_cortexa9_1`, BSP del paso 5. Importa `cpu1/` y `comun/`.
 8. **Linker scripts** (clic derecho en cada aplicación → *Generate Linker Script*), como en ASM_TEST1:
    - CPU0: `ps7_ddr_0` base **`0x01000000`**, tamaño **`0x02000000`**.

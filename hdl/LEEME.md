@@ -1,11 +1,34 @@
 # hdl/ · Código VHDL / Verilog de la PL
 
-Un archivo por módulo, por ejemplo:
+## Tus IP empaquetados (proyecto en Drive, Vivado 2014.4)
 
-- `encoder_cuadratura.vhd`: FSM de los encoders R y L (contador ×4 de 32 bits, copia en cada tick).
-- `pwm_motores.vhd`: PWM a 20 kHz para el MDD10A (PWM + DIR por canal).
-- `pwm_servo.vhd`: pulso de 50 Hz y 1000–2000 µs para el servo, desde un registro del PS.
-- `lector_rc.vhd`: medida del ancho de pulso de CH1–CH6 de la R7008SB.
+Driver en C de todos ellos: `sdk/src/cpu0/perifericos_pl.h` (solo los usa la CPU0).
+
+| IP | Instancias en tu `design_1` | Registro 0 | Notas |
+|---|---|---|---|
+| `GEARMOTOR_DECODER` (`TOP_ENCODER` = `FSM_ENCODER` + `CLK_DIV_100ms`) | `INPUTS/GEARMOTOR_DECODER_R`, `_L` | `[15:0]` cuentas ×4 de la última ventana | Ventana de 100 ms cada 110 ms, **sin signo** (ver abajo) |
+| `RX_RCV` (`PWM_CAPTURE`) | `INPUTS/RADIO_RECEIVER/RX_RCV_0..4` = CH1..CH5 | `[15:0]` ancho en ciclos de 5 MHz | 1000 µs = 5000 · 2000 µs = 10000 |
+| `PWM_2KHZ_PULSE` (`PWM_2KHZ`) | `OUTPUTS/MOTOR_L_CONTROL/PWM_2KHZ_PULSE_L`, `_R` | `[15:0]` duty, periodo 50 000 | **2 kHz** a 100 MHz |
+| pines de sentido | `MOTOR_LF`, `MOTOR_LR`, `MOTOR_RF`, `MOTOR_RR` | `[0]` nivel | F/R como un L298N; con el MDD10A, F = DIR |
+| `STD_SERVO` (`ANALOG_SERVO_50HZ`) | servo de dirección | `[17:0]` ancho en ciclos de 100 MHz | periodo 20 ms; 1 µs = 100 |
+| `MAINLOOP_COUNTER` (`FREC_DIVIDER_100Hz` + `TIME_COUNTER_32BITS`) | contador de tick | `[31:0]` ticks de 100 Hz | **hora común** de las dos CPU (`reloj.h`) |
+
+### Observaciones sobre tus IP (para mejorar cuando vuelvas al hardware)
+
+1. **Encoders sin signo.** `FSM_ENCODER` sabe el sentido (`ts_reg`) pero solo saca la cuenta.
+   Mientras tanto, la CPU0 le pone el signo del último PWM pedido a ese motor. Mejora fácil:
+   sacar `ts_reg` en el bit 16 del registro.
+2. **Ventana de 110 ms, no 100.** `CLK_DIV_100ms` cuenta hasta 10 999 999: cuenta 100 ms y
+   descansa 10 ms. La velocidad se actualiza a ~9 Hz y en esos 10 ms se pierden pulsos. Para el
+   PID de 100 Hz, mejor un contador libre de 32 bits con signo que se copia en cada pulso de
+   `fit_cpu0_100hz` (la CPU0 resta dos copias).
+3. **A y B sin sincronizar.** Pasa cada entrada por 2 flip-flops antes de la FSM; evita
+   cuentas falsas por metaestabilidad o rebotes.
+4. **PWM a 2 kHz.** El MDD10A admite hasta 20 kHz: con `counter = 4999` en `PWM_2KHZ.vhd`
+   (periodo 5000) los motores dejan de pitar. El driver usa `PWM_PERIODO`: cámbialo a 5000 también.
+5. **`RX_RCV` cambia `slv_reg0` con el reloj de 5 MHz** y el AXI lo lee a 100 MHz. Casi siempre
+   funciona, pero la lectura puede salir rota en el instante del cambio. Una copia en dos
+   etapas al reloj AXI lo resuelve.
 
 Las interrupciones periódicas **no van en VHDL propio**: son IP **`fit_timer`** de Xilinx, uno por
 CPU y ritmo, como en tu ASM_TEST1 (ver abajo). `alternativas/` guarda `ticks_grifo.vhd`, un bloque
@@ -56,7 +79,7 @@ copiar los contadores.
 **Por qué van en fase:** los seis FIT usan el mismo reloj y salen del mismo reset, así que el 100 Hz
 de la CPU0 y el de la CPU1 caen en el mismo instante, y los de 5 y 1 Hz coinciden con un 100 Hz.
 
-**La hora** (para marcar los datos y los timeouts) no sale de los FIT: es el **Global Timer** del PS,
+**La hora** (para marcar los datos y los timeouts) no sale de los FIT: es tu IP **MAINLOOP_COUNTER**,
 común a las dos CPU (`sdk/src/comun/reloj.h`, en ticks de 10 ms).
 
 ## Simular sin Vivado (GHDL) · `ticks_grifo` (alternativa, sin uso)
