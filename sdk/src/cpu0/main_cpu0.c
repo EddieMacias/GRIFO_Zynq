@@ -249,6 +249,7 @@ int main(void)
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
     prueba_iniciar(&g_prueba);
+    g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
     if (iniciar_gic() != 0) return -1;          /* antes de despertar a la CPU1 */
