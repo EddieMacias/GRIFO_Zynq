@@ -114,6 +114,9 @@ GRIFO_TIME_SYNC, GRIFO_LINK_STATS, GRIFO_GAIN_LOCK_STATUS y GRIFO_GNSS_SELECT; r
 (12 % de la UART). La salida va por un anillo de 4 KB que vacía la interrupción del XBee: la CPU1 no espera
 a la UART. La CPU1 también usa `math.h`: añade `m` a sus librerías del enlazador, como en la CPU0.
 
-Falta: configs (UGV_CONFIG_*) y bloqueo de ganancias
-en la CPU0,
-y la UART de la RPi4 en la CPU1.
+**Configuración y ganancias** (`cpu0/config_cpu0.c`, probada con `sdk/test/test_config_cpu0.c`): 55 parámetros
+con eco y rango (ICD 4.1), bloqueo de ganancias con CRC (4.3), bloques UGV_CONFIG_* todo o nada (4.11) y
+`MAV_CMD_REQUEST_MESSAGE`.
+
+Falta: guardar la configuración y las ganancias en la flash / SD, el PID (`control()`, desde Simulink)
+en la CPU0 y la UART de la RPi4 en la CPU1.

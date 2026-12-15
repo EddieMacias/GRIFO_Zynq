@@ -362,7 +362,7 @@ static void enviar_1hz(void)
     /* GRIFO_GAIN_LOCK_STATUS: estado del bloqueo (el cálculo del CRC actual llega con GRIFO_GAIN_LOCK) */
     mavlink_msg_grifo_gain_lock_status_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10u,
                                             ugv.estado.bloqueo_ganancias, ugv.estado.crc_ganancias,
-                                            ugv.estado.crc_ganancias, NOMBRE_UGV);
+                                            ugv.estado.crc_ganancias_actual, NOMBRE_UGV);
     enviar(&msg);
     {   /* GRIFO_GNSS_SELECT: el guiado usa el M9N (GPS1); diferencia con el F9P si los dos tienen fix */
         const Gps *a = &ugv.gps, *b = &ugv.dgps;

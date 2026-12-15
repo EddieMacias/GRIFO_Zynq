@@ -27,6 +27,7 @@
 #include "eventos_cpu0.h"
 #include "modos_cpu0.h"
 #include "mision_cpu0.h"
+#include "config_cpu0.h"
 #include "guiado_cpu0.h"
 #include "fusion_cpu0.h"
 #include "bateria_cpu0.h"
@@ -231,20 +232,9 @@ static void atender_subida(const McMensaje *m)
     msg.compid = m->compid;
     memcpy(_MAV_PAYLOAD_NON_CONST(&msg), m->payload, m->len);
     if (mision_mensaje(&g_carga, &g_ugv, &msg, g_ugv.estado.tick)) return;   /* MISSION_* (ICD 4.2) */
+    if (cfg_mensaje(&g_ugv, &msg)) return;      /* PARAM_*, GRIFO_GAIN_LOCK, UGV_CONFIG_*, REQUEST_MESSAGE (ICD 4.1, 4.3, 4.11) */
 
     switch (m->msgid) {
-    case MAVLINK_MSG_ID_PARAM_SET: {
-        mavlink_param_set_t ps;
-        mavlink_message_t eco;
-        mavlink_msg_param_set_decode(&msg, &ps);
-        /* TODO: comprobar rango y bloqueo de ganancias, guardar en g_ugv.ganancias / config */
-        mavlink_msg_param_value_pack(UGV_SYSID, UGV_COMPID, &eco,
-                                     ps.param_id, ps.param_value, ps.param_type, 0, 0);
-        r.msgid = eco.msgid; r.len = eco.len; r.sysid = 0; r.compid = 0; r.reservado = 0;
-        memcpy(r.payload, _MAV_PAYLOAD(&eco), eco.len);
-        mc_resp_poner(&r);              /* la CPU1 lo enviará a GRIFO */
-        break;
-    }
     case MAVLINK_MSG_ID_COMMAND_LONG: {
         /* Modo (DO_SET_MODE, RTL, MISSION_START) y armado: la FSM decide y se contesta COMMAND_ACK */
         mavlink_command_long_t c;
@@ -266,8 +256,6 @@ static void atender_subida(const McMensaje *m)
         (void)prueba_consigna(&g_prueba, &g_ugv, &sp, g_ugv.estado.tick);
         break;
     }
-    /* TODO: UGV_CONFIG_*, GRIFO_GAIN_LOCK
-     *       … con el mismo patrón: decode, aplicar, eco por mc_resp_poner. */
     default:
         break;
     }
@@ -330,6 +318,7 @@ int main(void)
     fsm_iniciar(&g_fsm);
     mision_iniciar(&g_carga);
     guia_iniciar(&g_guia);
+    cfg_defectos(&g_ugv);                       /* parámetros por defecto (ICD 7) */
     fus_iniciar(&g_fus);
     bat_iniciar(&g_bat);
     g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
@@ -360,6 +349,7 @@ int main(void)
             g_ugv.estado.tick = reloj_ticks();
             while (mc_cmd_sacar(&m)) atender_subida(&m);
             mision_tick(&g_carga, &g_ugv, g_ugv.estado.tick);     /* reintentos de la subida */
+            cfg_tick(&g_ugv);                                    /* lista de parámetros, poco a poco */
 
             leer_sensores(); fusion_rumbo();
             fsm_modo_tick(&g_fsm, &g_ugv, g_fs.enlace);              /* interruptor CH5 → modo */
