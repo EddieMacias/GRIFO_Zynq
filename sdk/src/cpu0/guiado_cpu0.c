@@ -141,7 +141,7 @@ static int perseguir(Guia *g, EstadoUgv *u, int32_t la, int32_t oa, int32_t lb, 
     }
     psi_ref = rumbo_de(an - pn, ae - pe);
     psi = u->fusion.rumbo_valido ? u->fusion.rumbo_fusionado : u->gps.cog_deg;
-    alfa = envolver180(psi_ref - psi);
+    alfa = (psi < 0.0f) ? 0.0f : envolver180(psi_ref - psi);   /* cog -1 = parado, sin rumbo: recto */
     kappa = 2.0f * sinf(alfa * (float)D2R) / L;    /* persecución pura */
     delta = (float)(atan(batalla * kappa) * R2D);
 

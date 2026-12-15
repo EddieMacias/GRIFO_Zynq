@@ -204,7 +204,18 @@ static void enviar_1hz(void)
                                 ugv.bateria.v_filtrada_mv, ugv.bateria.i_ca, ugv.bateria.restante_pct,
                                 0, 0, 0, 0, 0, 0, 0, 0, 0);
     enviar(&msg);
-    /* TODO: GPS_RAW_INT, GRIFO_TIME_SYNC, GRIFO_LINK_STATS, RC_CHANNELS, … (ICD 2b) */
+    {   /* GPS_RAW_INT (ICD 10.1): la época del M9N que publicó la CPU0 */
+        const Gps *g = &ugv.gps;
+        uint16_t cog = (g->cog_deg < 0.0f) ? 65535u : (uint16_t)((uint32_t)(g->cog_deg * 100.0f + 0.5f) % 36000u);
+        mavlink_msg_gps_raw_int_pack(UGV_SYSID, UGV_COMPID, &msg, g->utc_us, g->gps_fix,
+                                     g->latitude_e7, g->longitude_e7, (int32_t)(g->altitude_m * 1000.0f),
+                                     g->hdop_x100 ? g->hdop_x100 : 65535u, 65535u,
+                                     (uint16_t)(g->vel_suelo_ms * 100.0f + 0.5f), cog, g->satelites,
+                                     0, (uint32_t)(g->h_acc_m * 1000.0f), (uint32_t)(g->v_acc_m * 1000.0f),
+                                     0, 0, 0);
+        enviar(&msg);
+    }
+    /* TODO: GRIFO_TIME_SYNC, GRIFO_LINK_STATS, RC_CHANNELS, … (ICD 2b) */
 }
 
 /* ---------------- recepción ---------------- */

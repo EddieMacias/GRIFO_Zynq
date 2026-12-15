@@ -54,6 +54,20 @@
 #  define INTC1_ID  XPAR_INTC_0_DEVICE_ID
 #endif
 
+#ifndef GPS_BASE
+#  ifdef XPAR_AXI_UARTLITE_GPS_BASEADDR
+#    define GPS_BASE XPAR_AXI_UARTLITE_GPS_BASEADDR
+#  else
+#    define GPS_BASE 0x42C00000u    /* cópiala del Address Editor si cambia */
+#  endif
+#endif
+
+/* ZED-F9P (futuro): define DGPS_BASE (o añade la UART "DGPS" en Vivado) y la CPU0 lo lee
+ * con el mismo parser NMEA. Sin él, no se conecta nada. */
+#if !defined(DGPS_BASE) && defined(XPAR_AXI_UARTLITE_DGPS_BASEADDR)
+#  define DGPS_BASE XPAR_AXI_UARTLITE_DGPS_BASEADDR
+#endif
+
 #ifndef IMU_BASE
 #  ifdef XPAR_AXI_UARTLITE_IMU_BASEADDR
 #    define IMU_BASE XPAR_AXI_UARTLITE_IMU_BASEADDR

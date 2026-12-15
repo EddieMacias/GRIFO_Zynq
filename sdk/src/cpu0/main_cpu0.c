@@ -21,6 +21,7 @@
 #include "reloj.h"
 #include "memoria_compartida.h"
 #include "imu_cmp10a.h"
+#include "gps_nmea.h"
 #include "xuartlite_l.h"
 #include "perifericos_pl.h"
 #include "eventos_cpu0.h"
@@ -33,6 +34,10 @@ EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 static XScuGic gic;
 static volatile uint32_t g_eventos;   /* ritmos pendientes (bits EV_*, timers_fit.h) */
 static ImuRx g_imu_rx;                /* lector de la IMU Yahboom CMP10A (ICD 10.2) */
+static GpsRx g_gps_rx;                /* lector NMEA del M9N (ICD 10.1) */
+#ifdef DGPS_BASE
+static GpsRx g_dgps_rx;               /* lector NMEA del ZED-F9P (futuro) */
+#endif
 static Failsafes g_fs;                /* failsafes de enlace y radio (eventos_cpu0.c) */
 static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 4.10) */
 static FsmModo g_fsm;                 /* interruptor CH5 y comandos de GRIFO (modos_cpu0.c) */
@@ -47,6 +52,38 @@ static void isr_imu(void *p)
     (void)p;
     while (XUartLite_ReadReg(IMU_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_RX_FIFO_VALID_DATA)
         imu_byte(&g_imu_rx, (uint8_t)XUartLite_ReadReg(IMU_BASE, XUL_RX_FIFO_OFFSET), t);
+}
+
+/* GPS: la interrupción solo guarda los bytes (y el tick de cada '$'); el análisis va en el bucle. */
+static void isr_gps(void *p)
+{
+    u32 t = reloj_ticks();
+    (void)p;
+    while (XUartLite_ReadReg(GPS_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_RX_FIFO_VALID_DATA)
+        gps_byte_isr(&g_gps_rx, (uint8_t)XUartLite_ReadReg(GPS_BASE, XUL_RX_FIFO_OFFSET), t);
+}
+#ifdef DGPS_BASE
+static void isr_dgps(void *p)
+{
+    u32 t = reloj_ticks();
+    (void)p;
+    while (XUartLite_ReadReg(DGPS_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_RX_FIFO_VALID_DATA)
+        gps_byte_isr(&g_dgps_rx, (uint8_t)XUartLite_ReadReg(DGPS_BASE, XUL_RX_FIFO_OFFSET), t);
+}
+#endif
+
+/* Analiza lo recibido, publica la época y actualiza su bit de SENSOR STATUS (timeout 1.5 s). */
+#define GPS_TIMEOUT_TICKS 150u
+static void leer_gps(GpsRx *rx, Gps *g, int bit)
+{
+    gps_procesar(rx);
+    if (rx->nueva) { gps_copiar(rx, g); rx->nueva = 0; }
+    else g->epoca_nueva = 0u;
+    g_ugv.salud.frames_ok[bit]  = (uint16_t)rx->frases_ok;
+    g_ugv.salud.frames_err[bit] = (uint16_t)rx->frases_err;
+    if (rx->frases_ok && g_ugv.estado.tick - rx->tick_ultima_ok <= GPS_TIMEOUT_TICKS)
+         g_ugv.salud.sensor_status |=  (uint16_t)(1u << bit);
+    else g_ugv.salud.sensor_status &= (uint16_t)~(1u << bit);
 }
 
 /* Cuentas ×4 por vuelta de rueda. Tu main.c de prueba usa 679,2 (rpm = cuentas·60·1000/(100·679,2)).
@@ -123,9 +160,15 @@ static void leer_sensores(void)
     }
     g_ugv.salud.frames_ok[SENSOR_BIT_IMU]  = (uint16_t)g_imu_rx.tramas_ok;
     g_ugv.salud.frames_err[SENSOR_BIT_IMU] = (uint16_t)g_imu_rx.tramas_err;
+    if (g_imu_rx.tramas_ok && g_ugv.estado.tick - g_ugv.imu.tick_medida <= 100u)   /* timeout 1 s */
+         g_ugv.salud.sensor_status |=  (uint16_t)(1u << SENSOR_BIT_IMU);
+    else g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_IMU);
+    leer_gps(&g_gps_rx, &g_ugv.gps, SENSOR_BIT_GPS);
+#ifdef DGPS_BASE
+    leer_gps(&g_dgps_rx, &g_ugv.dgps, SENSOR_BIT_DGPS);
+#endif
     leer_encoders();
     leer_radio();
-    /* TODO: GPS (NMEA) */
 }
 static void fusion_rumbo(void)   { }
 static void control(void)        { }
@@ -241,13 +284,15 @@ static int iniciar_gic(void)
     if (XScuGic_CfgInitialize(&gic, cfg, cfg->CpuBaseAddress) != XST_SUCCESS) return -1;
 
     /* La CPU1 no usa el GIC (tiene su AXI INTC en Core1_nIRQ), así que no hay que
-     * repartir destinos en el distribuidor. La IMU (63) ya está; el GPS (62) se conecta igual
-     * cuando escribas su parser. */
+     * repartir destinos en el distribuidor. */
     if (conectar(IRQ_IMU,    0x98, isr_imu)    != 0) return -1;   /* UART: antes que los ritmos */
+    if (conectar(IRQ_GPS,    0x98, isr_gps)    != 0) return -1;
+#ifdef DGPS_BASE
+    if (conectar(IRQ_DGPS,   0x98, isr_dgps)   != 0) return -1;
+#endif
     if (conectar(IRQ_FIT100, 0xA0, isr_fit100) != 0) return -1;
     if (conectar(IRQ_FIT50,  0xA8, isr_fit50)  != 0) return -1;
     if (conectar(IRQ_FIT10,  0xA8, isr_fit10)  != 0) return -1;
-    /* GPS (IRQ_GPS) y F9P (IRQ_DGPS): igual, con 0x98, cuando escribas su parser. */
 
     Xil_ExceptionInit();
     Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,
@@ -265,6 +310,10 @@ int main(void)
     reloj_iniciar();
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
+    gps_iniciar(&g_gps_rx);
+#ifdef DGPS_BASE
+    gps_iniciar(&g_dgps_rx);
+#endif
     prueba_iniciar(&g_prueba);
     fsm_iniciar(&g_fsm);
     mision_iniciar(&g_carga);
@@ -272,6 +321,12 @@ int main(void)
     g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
+    XUartLite_WriteReg(GPS_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
+    XUartLite_WriteReg(GPS_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
+#ifdef DGPS_BASE
+    XUartLite_WriteReg(DGPS_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
+    XUartLite_WriteReg(DGPS_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
+#endif
     if (iniciar_gic() != 0) return -1;          /* antes de despertar a la CPU1 */
 
     mc_arrancar_cpu1(CPU1_INICIO);             /* igual que getReady_ARM1() de ASM_TEST1 */

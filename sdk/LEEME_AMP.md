@@ -96,7 +96,12 @@ reintentos, relectura, borrado y rechazos (ICD 4.2).
 **Guiado** (`cpu0/guiado_cpu0.c`, probado en lazo cerrado con `sdk/test/test_guiado_cpu0.c`): persecución
 pura por waypoints, RTL a Home, MANUAL desde la radio, rampa y diferencial. Usa `math.h`: en el SDK,
 *C/C++ Build Settings → ARM gcc linker → Libraries* añade `m`.
+**GPS M9N** (`comun/gps_nmea.c`, probado con `sdk/test/test_gps_nmea.c`): la interrupción de la UART GPS (ID 64)
+solo guarda los bytes y el tick de cada `$`; el bucle analiza GGA, RMC, GST y GSA con checksum, arma la época
+(GGA + RMC con la misma hora), la copia a `g_ugv.gps` y lleva el bit 1 de SENSOR STATUS (timeout 1.5 s).
+La CPU1 envía `GPS_RAW_INT` a 1 Hz. El F9P usa el mismo lector: define `DGPS_BASE` (o llama "DGPS" a su
+UART Lite en Vivado) y se conecta solo, con la ID 66.
 
 Falta: el resto de mensajes de telemetría (ICD 2b), configs (UGV_CONFIG_*) y bloqueo de ganancias
-en la CPU0, el parser del GPS y la fusión del rumbo, los umbrales de batería (evento 7),
+en la CPU0, la fusión del rumbo, los umbrales de batería (evento 7),
 y la UART de la RPi4 en la CPU1.
