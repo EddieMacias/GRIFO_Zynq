@@ -25,8 +25,9 @@
 #  endif
 #endif
 
-/* Línea de interrupción en el GIC: IRQ_F2P[0] es el ID 61 en la Zynq-7000
- * (IRQ_F2P[1] = 62 … IRQ_F2P[7] = 68). Cámbialo si usas otra entrada del xlconcat. */
+/* Línea de interrupción de la CPU0 en el GIC: IRQ_F2P[0] es el ID 61 en la Zynq-7000
+ * (IRQ_F2P[1] = 62 … IRQ_F2P[7] = 68). Cámbialo si usas otra entrada del xlconcat.
+ * La salida irq1 (CPU1) va al AXI INTC: ver INTC_TICKS en amp_config.h. */
 #ifndef TG_IRQ_ID
 #  define TG_IRQ_ID 61u
 #endif
@@ -38,6 +39,7 @@
 #define TG_PENDING   0x0Cu   /* bits de canales disparados; se limpian escribiendo 1 */
 #define TG_IRQ_EN    0x10u   /* qué canales generan interrupción */
 #define TG_ID        0x14u   /* 0x47524946 = "GRIF" */
+#define TG_IRQ_EN1   0x18u   /* qué canales van a la CPU1 (salida irq1 → AXI INTC → Core1_nIRQ) */
 #define TG_CANAL(n)  (0x20u + 4u * (uint32_t)(n))   /* DIV (bits 15..0) y FASE (bits 31..16) */
 
 #define TG_ID_ESPERADO 0x47524946u
@@ -48,15 +50,21 @@
 #define TG_CH_10HZ   2
 #define TG_CH_5HZ    3
 #define TG_CH_1HZ    4
+#define TG_CH_CPU1   5        /* 100 Hz propio de la CPU1 (vaciar colas, log a la SD) */
 
 #define TG_EV_100HZ  (1u << TG_CH_100HZ)
 #define TG_EV_50HZ   (1u << TG_CH_50HZ)
 #define TG_EV_10HZ   (1u << TG_CH_10HZ)
 #define TG_EV_5HZ    (1u << TG_CH_5HZ)
 #define TG_EV_1HZ    (1u << TG_CH_1HZ)
+#define TG_EV_CPU1   (1u << TG_CH_CPU1)
 
-/* Comprueba el ID, reinicia los contadores, pone los canales por defecto
- * y habilita sus interrupciones. Devuelve 0 si todo va bien, -1 si el bloque no responde. */
+/* Reparto de canales entre los dos núcleos (AMP). Cada CPU limpia solo los suyos. */
+#define TG_CPU0      (TG_EV_100HZ | TG_EV_50HZ | TG_EV_10HZ)    /* control, guiado, batería */
+#define TG_CPU1      (TG_EV_5HZ | TG_EV_1HZ | TG_EV_CPU1)       /* MAVLink 5 Hz / 1 Hz, colas */
+
+/* SOLO LA CPU0. Comprueba el ID, reinicia los contadores, pone los canales por defecto
+ * y reparte las interrupciones: TG_CPU0 por irq y TG_CPU1 por irq1. Devuelve 0 si todo va bien, -1 si el bloque no responde. */
 int      tg_iniciar(void);
 
 /* Cambia un canal: dispara cada 'div' ticks (0 = apagado), en el tick 'fase' (0..div-1). */
@@ -68,7 +76,8 @@ uint32_t tg_ticks(void);
 /* Ticks y µs dentro del tick, leídos juntos (marca de tiempo fina). */
 void     tg_marca(uint32_t *ticks, uint32_t *us);
 
-/* Para la rutina de interrupción: lee qué canales dispararon, los limpia y los devuelve. */
-uint32_t tg_atender(void);
+/* Para la rutina de interrupción: lee qué canales de 'mascara' dispararon, limpia SOLO esos
+ * y los devuelve. La CPU0 llama tg_atender(TG_CPU0) y la CPU1 tg_atender(TG_CPU1). */
+uint32_t tg_atender(uint32_t mascara);
 
 #endif

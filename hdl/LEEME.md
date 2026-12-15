@@ -29,14 +29,19 @@ Vivado 2014.4 no tiene *Add Module* en el block design: un bloque propio con AXI
    que contenga solo `ticks_grifo.vhd` (por ejemplo `ip/ticks_grifo/`, copiando el archivo allí).
 2. En el *IP Packager*, pestaña *Ports and Interfaces*: Vivado reconoce solo `s_axi` como
    AXI4-Lite y `s_axi_aclk` / `s_axi_aresetn` como reloj y reset (por eso se llaman así).
-   Si `irq` no sale como interrupción: clic derecho en el puerto → *Add Bus Interface…* →
-   tipo `interrupt`, y en *Port Mapping* asocia `INTERRUPT` con `irq`.
+   Si `irq` o `irq1` no salen como interrupción: clic derecho en el puerto → *Add Bus Interface…* →
+   tipo `interrupt`, en *Port Mapping* asocia `INTERRUPT` con el puerto y en *Parameters*
+   pon `SENSITIVITY` = `LEVEL_HIGH` (las dos son de nivel alto).
 3. Pestaña *Addressing and Memory*: si está vacía, *IP Addressing and Memory Wizard* → `s_axi`, rango 4K.
 4. *Review and Package → Package IP*.
 5. En tu proyecto: *Project Settings → IP → Repository Manager* → añade la carpeta `ip/` del repositorio.
 6. En el block design: *Add IP* → `ticks_grifo` → *Run Connection Automation* (bus `M_AXI_GP0`, reloj y reset).
-7. `irq` → una entrada del bloque *Concat* → `IRQ_F2P` del PS. En el PS: *Interrupts → Fabric Interrupts →
-   PL-PS Interrupt Ports → IRQ_F2P*. IRQ_F2P[0] es el ID 61 en el GIC.
+7. Interrupciones (esquema AMP de tu ASM_TEST1):
+   - `irq` (CPU0) → entrada 0 de `xlconcat_0` → `IRQ_F2P` del PS (ID 61 en el GIC).
+     En el PS: *Interrupts → Fabric Interrupts → PL-PS Interrupt Ports → IRQ_F2P*.
+   - `irq1` (CPU1) → entrada 0 de `xlconcat_1` → `intr` del **AXI INTC** → su salida `irq` →
+     **`Core1_nIRQ`** del PS (*PL-PS Interrupt Ports → Core1_nIRQ*).
+   - Qué canal va a cada CPU lo decide el software (registros `IRQ_EN` e `IRQ_EN1`).
 8. `tick_o` → la entrada de latch de los encoders.
 9. *Address Editor*: anota la dirección (por ejemplo `0x43C0_0000`). Al exportar al SDK,
    `xparameters.h` la trae como `XPAR_TICKS_GRIFO_0_BASEADDR` (el driver la usa sola).

@@ -5,12 +5,19 @@
  * las direcciones solas:  axi_uartlite_gps, axi_uartlite_imu, axi_uartlite_xbee,
  * axi_uartlite_rpi, ticks_grifo_0.
  *
- * IDs del GIC: IRQ_F2P[0..7] = 61..68. El orden es el de las entradas del bloque Concat.
- *   IRQ_F2P[0] ticks_grifo      → CPU0
- *   IRQ_F2P[1] UART Lite GPS    → CPU0
- *   IRQ_F2P[2] UART Lite IMU    → CPU0
- *   IRQ_F2P[3] UART Lite XBee   → CPU1
- *   IRQ_F2P[4] UART Lite RPi4   → CPU1
+ * Esquema de tu prueba ASM_TEST1 (probado en la Zybo):
+ *
+ * CPU0 · GIC. IRQ_F2P[0..7] = IDs 61..68, en el orden de las entradas de xlconcat_0:
+ *   In0 ticks_grifo/irq      → 61
+ *   In1 UART Lite GPS        → 62
+ *   In2 UART Lite IMU        → 63
+ *
+ * CPU1 · AXI INTC (axi_intc_0) cuya salida irq va a Core1_nIRQ del PS
+ * (Zynq → Interrupts → PL-PS Interrupt Ports → Core1_nIRQ). Entradas por xlconcat_1:
+ *   In0 ticks_grifo/irq1     → bit 0
+ *   In1 UART Lite XBee       → bit 1
+ *   In2 UART Lite RPi4       → bit 2
+ *   (las 3 son de nivel alto: en el INTC, Interrupt Type = Level, Level = Active High)
  * ============================================================================= */
 #ifndef AMP_CONFIG_H
 #define AMP_CONFIG_H
@@ -18,8 +25,15 @@
 #define IRQ_TICKS   61u
 #define IRQ_GPS     62u
 #define IRQ_IMU     63u
-#define IRQ_XBEE    64u
-#define IRQ_RPI     65u
+
+/* Entradas del AXI INTC de la CPU1 */
+#define INTC_TICKS  0u
+#define INTC_XBEE   1u
+#define INTC_RPI    2u
+
+#ifndef INTC1_ID
+#  define INTC1_ID  XPAR_INTC_0_DEVICE_ID
+#endif
 
 #ifndef XBEE_BASE
 #  ifdef XPAR_AXI_UARTLITE_XBEE_BASEADDR
@@ -30,7 +44,7 @@
 #endif
 
 /* Dirección donde empieza el programa de la CPU1 (la de su linker script, ver LEEME_AMP.md). */
-#define CPU1_INICIO 0x02000000u
+#define CPU1_INICIO 0x04000000u   /* ARM1: ORIGIN de su lscript.ld (igual que ASM_TEST1) */
 
 /* MAVLink */
 #define UGV_SYSID   1u

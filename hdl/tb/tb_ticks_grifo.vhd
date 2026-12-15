@@ -18,7 +18,7 @@ architecture sim of tb_ticks_grifo is
   signal wdata, rdata : std_logic_vector(31 downto 0) := (others => '0');
   signal bresp, rresp : std_logic_vector(1 downto 0);
   signal irq_vec : std_logic_vector(7 downto 0);
-  signal irq, tick : std_logic;
+  signal irq, irq1, tick : std_logic;
   type t_cuenta is array (0 to 7) of integer;
   signal cuenta : t_cuenta := (others => 0);
   signal contar : boolean := false;
@@ -35,7 +35,7 @@ begin
               s_axi_bresp => bresp, s_axi_bvalid => bvalid, s_axi_bready => bready,
               s_axi_araddr => araddr, s_axi_arprot => "000", s_axi_arvalid => arvalid, s_axi_arready => arready,
               s_axi_rdata => rdata, s_axi_rresp => rresp, s_axi_rvalid => rvalid, s_axi_rready => rready,
-              irq_vec => irq_vec, irq => irq, tick_o => tick);
+              irq_vec => irq_vec, irq => irq, irq1 => irq1, tick_o => tick);
 
   -- Cuenta flancos de subida de cada línea de interrupción y vigila que 10, 5 y 1 Hz no coincidan.
   monitor : process (clk)
@@ -123,6 +123,20 @@ begin
     contar <= false; wait until rising_edge(clk);
     report "canal 5 (DIV 4): " & integer'image(cuenta(5)) & " disparos en 20 ticks (esperado 5)";
     if cuenta(5) /= 5 then errores := errores + 1; end if;
+
+    -- IRQ_EN1: el canal 0 va solo a la CPU1 (irq1), no a la CPU0 (irq).
+    escribir(16#10#, x"00000000");
+    escribir(16#18#, x"00000001");
+    leer(16#18#, v);
+    if v /= x"00000001" then report "IRQ_EN1 no se leyó igual" severity error; errores := errores + 1; end if;
+    escribir(16#0C#, x"000000FF");
+    wait until rising_edge(clk) and tick = '1'; wait for 4 * T;
+    if irq1 /= '1' then report "irq1 no se activó" severity error; errores := errores + 1; end if;
+    if irq /= '0' then report "irq activa con un canal solo de la CPU1" severity error; errores := errores + 1; end if;
+    escribir(16#0C#, x"00000001");
+    if irq1 /= '0' then report "irq1 no bajó tras el W1C" severity error; errores := errores + 1; end if;
+    report "irq1 (CPU1) independiente de irq (CPU0): comprobado";
+    escribir(16#18#, x"00000000");
 
     -- TICKS avanza y SUBTICKS está dentro del tick.
     leer(16#04#, t1); leer(16#08#, s1);

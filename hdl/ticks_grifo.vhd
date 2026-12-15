@@ -18,7 +18,9 @@
 --
 -- Interrupciones: PENDING(n) se pone a 1 cuando el canal n dispara y se queda así
 -- hasta que el PS escribe un 1 en ese bit (W1C). irq_vec(n) = PENDING(n) and IRQ_EN(n)
--- (nivel alto). irq = OR de irq_vec, para quien prefiera una sola línea.
+-- (nivel alto). irq = OR de irq_vec: la línea de la CPU0 (IRQ_F2P del GIC).
+-- irq1 = OR de (PENDING and IRQ_EN1): la línea de la CPU1 (AXI INTC → Core1_nIRQ).
+-- Cada CPU limpia (W1C) solo los bits de sus canales, así no se pisan.
 --
 -- Mapa de registros (AXI4-Lite, 32 bits):
 --   0x00 CTRL     RW  bit0 = marcha (1 cuenta), bit1 = reinicio (autolimpia)
@@ -27,6 +29,7 @@
 --   0x0C PENDING  R/W1C  bits 7..0
 --   0x10 IRQ_EN   RW  bits 7..0
 --   0x14 ID       RO  0x47524946 ("GRIF")
+--   0x18 IRQ_EN1  RW  bits 7..0 (canales que van a la CPU1 por irq1)
 --   0x20+4n CANAL n  RW  bits 15..0 = DIV (0 = apagado), bits 31..16 = FASE
 --
 -- VHDL-93 (sin VHDL-2008) para que Vivado lo acepte con la configuración por defecto.
@@ -66,7 +69,8 @@ entity ticks_grifo is
     s_axi_rready  : in  std_logic;
     -- salidas
     irq_vec       : out std_logic_vector(7 downto 0);
-    irq           : out std_logic;
+    irq           : out std_logic;   -- CPU0
+    irq1          : out std_logic;   -- CPU1
     tick_o        : out std_logic
   );
 end entity;
@@ -92,6 +96,7 @@ architecture rtl of ticks_grifo is
   signal tick      : std_logic;
   signal pending   : std_logic_vector(7 downto 0);
   signal irq_en    : std_logic_vector(7 downto 0);
+  signal irq_en1   : std_logic_vector(7 downto 0);
 
   -- AXI
   signal awready, wready, bvalid, arready, rvalid : std_logic;
@@ -124,7 +129,7 @@ begin
       if s_axi_aresetn = '0' then
         marcha <= '1';                       -- arranca contando tras el reset
         pre_us <= 0; us <= 0; ticks <= (others => '0'); sub_cong <= (others => '0');
-        tick <= '0'; pending <= (others => '0'); irq_en <= (others => '0');
+        tick <= '0'; pending <= (others => '0'); irq_en <= (others => '0'); irq_en1 <= (others => '0');
         div <= C_DIV_DEF; fase <= C_FASE_DEF; cnt <= (others => (others => '0'));
         awready <= '0'; wready <= '0'; bvalid <= '0'; arready <= '0'; rvalid <= '0';
         aw_ok <= '0'; w_ok <= '0'; awaddr_q <= (others => '0'); wdata_q <= (others => '0');
@@ -186,6 +191,7 @@ begin
               reinicio := (wdata_q(1) = '1');
             when 3 => limpia := wdata_q(7 downto 0);      -- PENDING (W1C)
             when 4 => irq_en <= wdata_q(7 downto 0);      -- IRQ_EN
+            when 6 => irq_en1 <= wdata_q(7 downto 0);     -- IRQ_EN1
             when 8 to 15 =>                               -- CANAL n
               div(n - 8)  <= unsigned(wdata_q(15 downto 0));
               fase(n - 8) <= unsigned(wdata_q(31 downto 16));
@@ -208,6 +214,7 @@ begin
             when 3 => rdata <= x"000000" & pending;
             when 4 => rdata <= x"000000" & irq_en;
             when 5 => rdata <= C_ID;
+            when 6 => rdata <= x"000000" & irq_en1;
             when 8 to 15 => rdata <= std_logic_vector(fase(n - 8)) & std_logic_vector(div(n - 8));
             when others => rdata <= (others => '0');
           end case;
@@ -233,4 +240,5 @@ begin
 
   irq_vec <= pending and irq_en;
   irq     <= '1' when (pending and irq_en) /= "00000000" else '0';
+  irq1    <= '1' when (pending and irq_en1) /= "00000000" else '0';
 end architecture;

@@ -9,8 +9,8 @@
 
 void mc_preparar_ocm(void)
 {
-    /* Atributos de la nota de aplicación XAPP1079 (AMP bare-metal en Zynq):
-     * memoria compartida, sin caché. Una sección de 1 MB que contiene 0xFFFF0000. */
+    /* Atributos de XAPP1079 (los mismos de tu ASM_TEST1): compartida, sin caché.
+     * Una sección de 1 MB que contiene 0xFFFF0000. */
     Xil_SetTlbAttributes(MC_BASE, 0x14de2);
 }
 
@@ -25,11 +25,25 @@ void mc_iniciar_cpu0(void)
     BARRERA();
 }
 
+/* Igual que getReady_ARM1() de tu ASM_TEST1 (ARM0/src/SharedMemory.c), probado en la Zybo.
+ * Necesita el BSP standalone_v4_91 de sdk_repo: su boot.S manda a la CPU1 a cpu1_catch,
+ * que salta a la dirección guardada en 0x24. */
 void mc_arrancar_cpu1(uint32_t direccion)
 {
-    *(volatile uint32_t *)MC_CPU1_ARRANQUE = direccion;
+    uint32_t r;
+
+    Xil_SetTlbAttributes(0x00000000u, 0x14de2);   /* la palabra 0x24 sin caché */
+    *(volatile uint32_t *)MC_CPU1_CATCH = direccion;
     dsb();
-    sev();                                      /* despierta a la CPU1 de la Boot ROM */
+
+    *(volatile uint32_t *)MC_SLCR_UNLOCK = 0xDF0Du;          /* desbloquear el SLCR */
+    r = *(volatile uint32_t *)MC_A9_CPU_RST_CTRL;
+    r |= MC_CPU1_RST;      *(volatile uint32_t *)MC_A9_CPU_RST_CTRL = r;   /* reset CPU1 */
+    r |= MC_CPU1_CLKSTOP;  *(volatile uint32_t *)MC_A9_CPU_RST_CTRL = r;   /* parar su reloj */
+    r &= ~MC_CPU1_RST;     *(volatile uint32_t *)MC_A9_CPU_RST_CTRL = r;   /* soltar reset */
+    r &= ~MC_CPU1_CLKSTOP; *(volatile uint32_t *)MC_A9_CPU_RST_CTRL = r;   /* arrancar reloj */
+    *(volatile uint32_t *)MC_SLCR_LOCK = 0x767Bu;            /* volver a bloquear */
+    dsb();
 }
 
 int mc_esperar_cpu1(uint32_t intentos)
@@ -50,12 +64,10 @@ void mc_publicar_estado(const EstadoUgv *e)
     BARRERA();
 }
 
-void mc_avisar_ritmos(uint32_t tick, uint32_t ritmos)
+void mc_avisar_tick(uint32_t tick)
 {
-    int i;
+    BARRERA();
     MC->tick = tick;
-    for (i = 0; i < MC_N_RITMOS; i++)
-        if (ritmos & (1u << i)) MC->ritmo_cnt[i]++;
     BARRERA();
 }
 
@@ -111,19 +123,12 @@ void mc_leer_estado(EstadoUgv *e)
     } while ((s1 & 1u) || s1 != s2);            /* la CPU0 escribía a mitad: repetir */
 }
 
-uint32_t mc_ritmos_nuevos(uint32_t visto[MC_N_RITMOS])
+int mc_hay_estado_nuevo(uint32_t *visto)
 {
-    uint32_t bits = 0, c;
-    int i;
-    for (i = 0; i < MC_N_RITMOS; i++) {
-        c = MC->ritmo_cnt[i];
-        if (c != visto[i]) {
-            if (i == MC_R_100HZ && c - visto[i] > 1u) MC->cpu1_atrasos += c - visto[i] - 1u;
-            visto[i] = c;
-            bits |= 1u << i;
-        }
-    }
-    return bits;
+    uint32_t t = MC->tick;
+    if (t == *visto) return 0;
+    *visto = t;
+    return 1;
 }
 
 int mc_log_sacar(EstadoUgv *e)

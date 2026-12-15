@@ -14,17 +14,20 @@ int tg_iniciar(void)
         return -1;                       /* dirección mal puesta o bloque sin reloj */
 
     ESCRIBE(TG_IRQ_EN, 0);
+    ESCRIBE(TG_IRQ_EN1, 0);
     tg_canal(TG_CH_100HZ,   1, 0);       /* bucle de control */
     tg_canal(TG_CH_50HZ,    2, 0);
     tg_canal(TG_CH_10HZ,   10, 3);       /* fases distintas: 10, 5 y 1 Hz nunca caen juntos */
     tg_canal(TG_CH_5HZ,    20, 5);
     tg_canal(TG_CH_1HZ,   100, 7);
-    for (n = 5; n < 8; n++)
+    tg_canal(TG_CH_CPU1,    1, 0);       /* 100 Hz de la CPU1 */
+    for (n = 6; n < 8; n++)
         tg_canal(n, 0, 0);
 
     ESCRIBE(TG_CTRL, 0x3);               /* marcha + reinicio de contadores */
     ESCRIBE(TG_PENDING, 0xFF);
-    ESCRIBE(TG_IRQ_EN, TG_EV_100HZ | TG_EV_50HZ | TG_EV_10HZ | TG_EV_5HZ | TG_EV_1HZ);
+    ESCRIBE(TG_IRQ_EN,  TG_CPU0);         /* irq  → GIC (CPU0) */
+    ESCRIBE(TG_IRQ_EN1, TG_CPU1);         /* irq1 → AXI INTC (CPU1) */
     return 0;
 }
 
@@ -45,9 +48,10 @@ void tg_marca(uint32_t *ticks, uint32_t *us)
     *us    = LEE(TG_SUBTICKS);
 }
 
-uint32_t tg_atender(void)
+uint32_t tg_atender(uint32_t mascara)
 {
-    uint32_t p = LEE(TG_PENDING) & 0xFFu;
-    ESCRIBE(TG_PENDING, p);              /* limpia solo lo que se leyó */
+    uint32_t p = LEE(TG_PENDING) & mascara & 0xFFu;
+    if (p)
+        ESCRIBE(TG_PENDING, p);          /* W1C: limpia solo los canales de este núcleo */
     return p;
 }
