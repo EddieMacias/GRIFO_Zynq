@@ -190,8 +190,17 @@ static void escribir_pwm(void)
         r = (int16_t)(k->control_ruedaR_pwm_out * 10.0f * fv);
         if (k->control_heading_pwm_out != 0u) servo = k->control_heading_pwm_out;
     }
-    if (l > 0) g_sentido_l = 1; else if (l < 0) g_sentido_l = -1;
+    if (l > 0) g_sentido_l = 1; else if (l < 0) g_sentido_l = -1;   /* sentido lógico, para el signo del encoder */
     if (r > 0) g_sentido_r = 1; else if (r < 0) g_sentido_r = -1;
+    {   /* Inversiones de la configuración (UGV_CONFIG_*: INVERTIRMOTORIZQ/DER, INVERTIRSERVO) */
+        const ConfigUgv *c = &g_ugv.config;
+        uint16_t centro = c->pwm_centro ? c->pwm_centro : 1500u;
+        if (c->flags & 0x02u) l = (int16_t)-l;
+        if (c->flags & 0x04u) r = (int16_t)-r;
+        if ((c->flags & 0x01u) && servo != centro) servo = (uint16_t)(2 * (int)centro - (int)servo);
+        if (c->pwm_min != 0u && servo < c->pwm_min) servo = c->pwm_min;
+        if (c->pwm_max != 0u && servo > c->pwm_max) servo = c->pwm_max;
+    }
     motores_escribir(l, r);
     servo_escribir_us(servo);
 }

@@ -9,7 +9,7 @@ Driver en C de todos ellos: `sdk/src/cpu0/perifericos_pl.h` (solo los usa la CPU
 | `GEARMOTOR_DECODER` (`TOP_ENCODER` = `FSM_ENCODER` + `CLK_DIV_100ms`) | `INPUTS/GEARMOTOR_DECODER_R`, `_L` | `[15:0]` cuentas ×4 de la última ventana | Ventana de 100 ms cada 110 ms, **sin signo** (ver abajo) |
 | `RX_RCV` (`PWM_CAPTURE`) | `INPUTS/RADIO_RECEIVER/RX_RCV_0..4` = CH1..CH5 | `[15:0]` ancho en ciclos de 5 MHz | 1000 µs = 5000 · 2000 µs = 10000 |
 | `PWM_2KHZ_PULSE` (`PWM_2KHZ`) | `OUTPUTS/MOTOR_L_CONTROL/PWM_2KHZ_PULSE_L`, `_R` | `[15:0]` duty, periodo 50 000 | **2 kHz** a 100 MHz |
-| pines de sentido | `MOTOR_LF`, `MOTOR_LR`, `MOTOR_RF`, `MOTOR_RR` | `[0]` nivel | F/R como un L298N; con el MDD10A, F = DIR |
+| pines de sentido | `MOTOR_LF`, `MOTOR_LR`, `MOTOR_RF`, `MOTOR_RR` | `[0]` nivel | Driver **Cytron MDD10A** (PWM + DIR): `MOTOR_xF` → DIR; `MOTOR_xR` no se usa (queda a 0) |
 | `STD_SERVO` (`ANALOG_SERVO_50HZ`) | servo de dirección | `[17:0]` ancho en ciclos de 100 MHz | periodo 20 ms; 1 µs = 100 |
 | `MAINLOOP_COUNTER` (`FREC_DIVIDER_100Hz` + `TIME_COUNTER_32BITS`) | contador de tick | `[31:0]` ticks de 100 Hz | **hora común** de las dos CPU (`reloj.h`) |
 
@@ -24,8 +24,9 @@ Driver en C de todos ellos: `sdk/src/cpu0/perifericos_pl.h` (solo los usa la CPU
    `fit_cpu0_100hz` (la CPU0 resta dos copias).
 3. **A y B sin sincronizar.** Pasa cada entrada por 2 flip-flops antes de la FSM; evita
    cuentas falsas por metaestabilidad o rebotes.
-4. **PWM a 2 kHz.** El MDD10A admite hasta 20 kHz: con `counter = 4999` en `PWM_2KHZ.vhd`
-   (periodo 5000) los motores dejan de pitar. El driver usa `PWM_PERIODO`: cámbialo a 5000 también.
+4. **PWM a 20 kHz.** El MDD10A trabaja hasta 20 kHz: pon `counter = 4999` en `PWM_2KHZ.vhd`
+   (periodo 5000) y los motores dejan de pitar. El driver en C ya usa `PWM_PERIODO` = 5000; si dejas
+   el IP a 2 kHz, define `PWM_PERIODO` = 50000 (si no, los motores solo llegarían al 10 %).
 5. **`RX_RCV` cambia `slv_reg0` con el reloj de 5 MHz** y el AXI lo lee a 100 MHz. Casi siempre
    funciona, pero la lectura puede salir rota en el instante del cambio. Una copia en dos
    etapas al reloj AXI lo resuelve.

@@ -69,7 +69,11 @@
 #include "amp_config.h"
 
 /* ---------- constantes de tus IP ---------- */
-#define PWM_PERIODO      50000u    /* PWM_2KHZ: 100 MHz / 50 000 = 2 kHz */
+/* PWM del MDD10A a 20 kHz: 100 MHz / 5000. Si tu PWM_2KHZ sigue con counter = 49 999 (2 kHz),
+ * pon 50000: con 5000 y el IP a 2 kHz los motores solo llegarían al 10 % (falla del lado seguro). */
+#ifndef PWM_PERIODO
+#  define PWM_PERIODO    5000u
+#endif
 #define SERVO_CICLOS_US  100u      /* STD_SERVO: 100 ciclos de 100 MHz = 1 µs */
 #define RC_CICLOS_US     5u        /* RX_RCV: 5 ciclos de 5 MHz = 1 µs */
 #define ENC_VENTANA_S    0.100f    /* CLK_DIV_100ms: cuenta durante 100 ms */
@@ -89,16 +93,19 @@ static uint16_t rc_leer_us(unsigned canal)
 
 
 /* ---------------- salidas ---------------- */
-/* Un motor: pct en milésimas con signo (-1000..+1000). Sentido con los pines F/R
- * (L298N: F=1,R=0 adelante; F=0,R=1 atrás; 0,0 libre). Con el MDD10A, el pin F hace de DIR
- * y R no se conecta. Igual que tus setForwardEngine()/setReverseEngine(). */
-static void motor_escribir(uint32_t pwm, uint32_t pin_f, uint32_t pin_r, int16_t milesimas)
+/* Un canal del Cytron MDD10A, en modo signo-magnitud: PWM = magnitud, DIR = sentido.
+ * milesimas con signo (-1000..+1000): DIR = 1 adelante, DIR = 0 atrás (si sale al revés,
+ * usa INVERTIRMOTORIZQ / INVERTIRMOTORDER, no cambies cables).
+ * Cableado: PWM_OUT_x → PWMx del MDD10A y MOTOR_xF → DIRx. MOTOR_xR no se usa con el MDD10A
+ * (viene de tus IP para un L298N): se deja siempre a 0. Con PWM = 0 el motor se para,
+ * sea cual sea DIR; DIR se deja como estaba para no conmutar sin necesidad. */
+static void motor_escribir(uint32_t pwm, uint32_t pin_dir, uint32_t pin_sin_uso, int16_t milesimas)
 {
     uint32_t m = (uint32_t)(milesimas < 0 ? -milesimas : milesimas);
     if (m > 1000u) m = 1000u;
-    if (milesimas > 0)      { Xil_Out32(pin_r, 0u); Xil_Out32(pin_f, 1u); }
-    else if (milesimas < 0) { Xil_Out32(pin_f, 0u); Xil_Out32(pin_r, 1u); }
-    else                    { Xil_Out32(pin_f, 0u); Xil_Out32(pin_r, 0u); }
+    Xil_Out32(pin_sin_uso, 0u);
+    if (milesimas > 0)      Xil_Out32(pin_dir, 1u);
+    else if (milesimas < 0) Xil_Out32(pin_dir, 0u);
     Xil_Out32(pwm, m * (PWM_PERIODO / 1000u));
 }
 
@@ -108,7 +115,7 @@ static void motores_escribir(int16_t izq, int16_t der)
     motor_escribir(PWM_R_BASE, DIR_RF_BASE, DIR_RR_BASE, der);
 }
 
-/* Servo: ancho en µs, limitado a 900..2100 por seguridad. */
+/* Servo S3102: ancho en µs, limitado a 900..2100 por seguridad (además de PWMMIN..PWMMAX). */
 static void servo_escribir_us(uint16_t us)
 {
     if (us < 900u)  us = 900u;
