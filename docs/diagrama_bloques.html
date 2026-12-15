@@ -54,7 +54,7 @@ ol.loop b{font-weight:600}
   <div class="top">
     <div>
       <h1>Diagrama de bloques de la Zynq</h1>
-      <p class="lead">La PL lee los sensores y genera las señales; en el PS, la CPU0 controla y guía a 100 Hz y la CPU1 habla MAVLink con GRIFO, unidas por una memoria compartida en la OCM. Es una propuesta para tu block design de Vivado 2014.4, con el código del PS en el Xilinx SDK.</p>
+      <p class="lead">La PL lee los sensores y genera las señales; en el PS, la CPU0 (ARM0) lee todos los sensores y habla MAVLink con GRIFO, y la CPU1 calcula el guiado y el control, escribe los PWM y el log, unidas por una memoria compartida en la OCM. Es una propuesta para tu block design de Vivado 2014.4, con el código del PS en el Xilinx SDK.</p>
     </div>
     <div class="figs">
       <div class="fg"><b>6</b><span>AXI UART Lite (1 futura)</span></div>
@@ -84,7 +84,7 @@ ol.loop b{font-weight:600}
 <section class="band" style="padding-top:0"><div class="in two">
   <div>
     <h2>Los dos núcleos del PS (AMP)</h2>
-    <p class="sec">La <b>CPU0</b> hace los pasos 1 a 6 cada vez que dispara <code>ticks_grifo</code>, publica el estado en la OCM y escribe el <i>semáforo</i> <code>tick</code>. La <b>CPU1</b> tiene su propia interrupción del mismo <code>ticks_grifo</code> (<code>irq1</code>: 5 Hz, 1 Hz y su 100 Hz) por un <b>AXI INTC</b> conectado a <code>Core1_nIRQ</code>, como en tu prueba ASM_TEST1, y hace los pasos 7 y 8. Cada dato de la OCM lo escribe un solo núcleo, así no hacen falta cerrojos.</p>
+    <p class="sec">La <b>CPU0 (ARM0)</b> atiende todas las UART (GPS, IMU, batería, XBee, RPi4 y, en el futuro, el lidar), y cada 10 ms lee encoders y radio, publica los <b>sensores</b> en la OCM y escribe el <i>semáforo</i> <code>tick</code> (paso 1); también envía la telemetría y pasa la subida de GRIFO a la CPU1 (paso 2). La <b>CPU1 (ARM1, la «ARM2» de tus notas)</b> se despierta en el mismo instante por <code>irq1</code> y un <b>AXI INTC</b> en <code>Core1_nIRQ</code>, como en ASM_TEST1; espera el semáforo y hace los pasos 3 a 8. Cada dato de la OCM lo escribe un solo núcleo, así no hacen falta cerrojos.</p>
     <ol class="loop" id="lp"></ol>
   </div>
   <div>
@@ -114,7 +114,7 @@ const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida,
  ['Pico + INA226','UART 115200 · $BAT 10 Hz','AXI UART Lite · BAT','IRQ_F2P[3] → ID 64 (CPU0)','i'],
  ['MDD10A (2 canales)','PWM + DIR · 20 kHz','pwm_motores','±100 % con signo','o'],
  ['Servo S3102','50 Hz · 1000–2000 µs','pwm_servo','registro en µs','o']];
-const P=[['Leer sensores','NMEA, IMU, encoders, RC, $BAT'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD','100 Hz, con tick']];
+const P=[['Leer sensores','NMEA, IMU, encoders, RC, $BAT'],['MAVLink','XBee: TX 5 y 1 Hz · RX → cmd'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['Log SD','100 Hz, con tick']];
 const X={ex:16,ew:184,pl:236,plw:440,a:256,aw:200,bus:478,b:500,bw:160,ps:700,psw:380,p:712,pw:214,z:938,zw:128,r:1104,rw:120};
 const ry=i=>56+i*62, rh=46, py=i=>56+i*84, ph=56;
 const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -126,9 +126,9 @@ h+=`<rect x="${X.pl}" y="14" width="${X.plw}" height="732" rx="10" fill="color-m
 h+=`<text x="${X.pl+14}" y="38" font-size="15" font-weight="700" fill="var(--acc)">PL · lógica programable (VHDL)</text>`;
 h+=`<rect x="${X.ps}" y="14" width="${X.psw}" height="732" rx="10" fill="color-mix(in srgb,var(--info) 7%,transparent)" stroke="color-mix(in srgb,var(--info) 45%,transparent)"/>`;
 h+=`<text x="${X.ps+14}" y="38" font-size="15" font-weight="700" fill="var(--info)">PS · 2 × ARM Cortex-A9 (AMP)</text>`;
-h+=`<text x="${X.p}" y="52" font-size="12" font-weight="600" fill="var(--info)">CPU0 · control y guiado</text>`;
-h+=ln([[X.ps+6,539],[X.z-6,539]],'var(--info)',{d:1,w:1.2});
-h+=`<text x="${X.p+X.pw-50}" y="553" font-size="12" fill="var(--info)">tick ↓</text><text x="${X.p}" y="553" font-size="12" font-weight="600" fill="var(--info)">CPU1 · comunicaciones</text>`;
+h+=`<text x="${X.p}" y="52" font-size="12" font-weight="600" fill="var(--info)">CPU0 (ARM0) · sensores y comunicaciones</text>`;
+h+=ln([[X.ps+6,203],[X.z-6,203]],'var(--info)',{d:1,w:1.2});
+h+=`<text x="${X.p}" y="217" font-size="12" font-weight="600" fill="var(--info)">CPU1 (ARM1) · control, PWM y log</text>`;
 // bus AXI
 h+=ln([[X.bus,744],[X.bus,2],[X.ps+40,2],[X.ps+40,12]],'var(--acc)',{w:4});
 h+=`<text x="${X.bus+8}" y="736" font-size="12.5" fill="var(--acc)">AXI-Lite</text><text x="${X.bus+10}" y="-6" font-size="12.5" fill="var(--acc)">M_AXI_GP0</text>`;
@@ -144,13 +144,13 @@ E.forEach(([t,u,b,bu,k],i)=>{
  else h+=ln([[X.a+X.aw,cy],[X.bus,cy]],f?'var(--mut)':'var(--acc)',{w:2,d:f});
 });
 // columna B
-h+=box(X.b,62,X.bw,46,'xlconcat_0 → GIC','irq · GPS · IMU · BAT',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
-h+=box(X.b,300,X.bw,46,'axi_intc_0','irq1 · XBee · RPi4',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
+h+=box(X.b,62,X.bw,46,'xlconcat_0 → GIC','6 entradas · IDs 61–66',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
+h+=box(X.b,300,X.bw,46,'axi_intc_0','irq1 · 100 Hz',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
 h+=ln([[X.b+X.bw-24,198],[X.b+X.bw-24,298]],'var(--info)',{d:1,e:'i'});
 h+=`<text x="${X.b+X.bw-20}" y="250" font-size="11.5" fill="var(--info)">irq1</text>`;
-h+=ln([[X.b+X.bw,323],[X.ps-10,323],[X.ps-10,588],[X.p-2,588]],'var(--info)',{d:1,e:'i'});
-h+=`<text transform="translate(${X.ps-14},460) rotate(-90)" text-anchor="middle" font-size="11.5" fill="var(--info)">Core1_nIRQ</text>`;
-h+=box(X.b,140,X.bw,58,'ticks_grifo','irq: 100·50·10 Hz');
+h+=ln([[X.b+X.bw,323],[X.ps-10,323],[X.ps-10,252],[X.p-2,252]],'var(--info)',{d:1,e:'i'});
+h+=`<text transform="translate(${X.ps-14},290) rotate(-90)" text-anchor="middle" font-size="11.5" fill="var(--info)">Core1_nIRQ</text>`;
+h+=box(X.b,140,X.bw,58,'ticks_grifo','irq: 100·50·10·5·1 Hz');
 h+=`<text x="${X.b+10}" y="190" font-size="12.5" fill="var(--mut)">tick → latch encoders</text>`;
 h+=ln([[X.bus,169],[X.b,169]],'var(--acc)',{w:2});
 h+=ln([[X.b+X.bw/2,140],[X.b+X.bw/2,110]],'var(--info)',{d:1,e:'i'});
@@ -160,11 +160,11 @@ h+=ln([[X.b+X.bw,85],[X.p-2,85]],'var(--info)',{d:1,e:'i'});
 h+=`<text x="${X.b+X.bw+4}" y="76" font-size="11.5" fill="var(--info)">IRQ_F2P</text>`;
 // PS: bucle
 P.forEach(([t,u],i)=>{const y=py(i);h+=box(X.p,y,X.pw,ph,`${i+1}. ${t}`,u,{s:'color-mix(in srgb,var(--info) 50%,var(--bd))'});
- if(i<P.length-1)h+=ln([[X.p+X.pw/2,y+ph],[X.p+X.pw/2,py(i+1)-2]],'var(--info)',{e:'i'});
+ if(i<P.length-1&&i!=1)h+=ln([[X.p+X.pw/2,y+ph],[X.p+X.pw/2,py(i+1)-2]],'var(--info)',{e:'i'});
  if(i<7)h+=ln([[X.p+X.pw,y+ph/2],[X.z,y+ph/2]],'var(--mut)',{w:1.2});});
 h+=`<rect x="${X.z}" y="56" width="${X.zw}" height="560" rx="8" fill="var(--surf)" stroke="var(--info)" stroke-width="1.5"/>`;
 h+=`<text x="${X.z+X.zw/2}" y="300" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)">OCM compartida</text><text x="${X.z+X.zw/2}" y="320" text-anchor="middle" font-size="13" fill="var(--mut)">0xFFFF0000</text><text x="${X.z+X.zw/2}" y="346" text-anchor="middle" font-size="12.5" fill="var(--mut)">sin caché</text>`;
-['tick (semáforo)','estado','log','cmd ↑','resp ↓','hb_gcs'].forEach((v,i)=>h+=`<text x="${X.z+X.zw/2}" y="${392+i*18}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="12" fill="var(--acc)">${v}</text>`);
+['tick (semáforo)','sensores','estado','cmd','resp'].forEach((v,i)=>h+=`<text x="${X.z+X.zw/2}" y="${392+i*18}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="12" fill="var(--acc)">${v}</text>`);
 h+=box(X.z,644,X.zw,56,'SD0','microSD');
 h+=ln([[X.p+X.pw,672],[X.z-2,672]],'var(--mut)',{e:'m'});
 h+=box(X.r,644,X.rw,56,'microSD','log a 100 Hz');
@@ -173,10 +173,10 @@ h+=`<text x="${X.r}" y="96" font-size="12.5" fill="var(--mut)">PS → PL:</text>
 s.innerHTML=h;
 
 const T=[['AXI UART Lite ×5 (+1)','GPS, IMU, XBee, RPi4, batería (F9P futuro)','Velocidad fija (115200) elegida en Vivado; FIFO de 16 B; interrupción al llegar datos','Driver de Xilinx <code>XUartLite</code>'],
-['axi_intc_0 (AXI Interrupt Controller)','Xilinx, gratis','Recoge las interrupciones de la CPU1 (irq1 de ticks_grifo, UART XBee, UART RPi4) y las lleva a Core1_nIRQ. Es como lo hiciste en ASM_TEST1','Driver de Xilinx <code>XIntc</code> (modo real)'],
+['axi_intc_0 (AXI Interrupt Controller)','Xilinx, gratis','Lleva a Core1_nIRQ la única interrupción de la CPU1: irq1 de ticks_grifo (su 100 Hz de control). Es como lo hiciste en ASM_TEST1','Driver de Xilinx <code>XIntc</code> (modo real)'],
 ['lector_rc','R7008SB: CH1, CH3, CH5, CH6','Mide el ancho de cada pulso; marca radio perdida si CH3 &lt; 1000 µs o sin pulsos','<code>CH1..CH6</code> (µs), <code>VALIDO</code>'],
 ['encoder_cuadratura ×2','Hall A/B de cada motor','Sincroniza A y B, cuenta ×4 y copia la cuenta en cada tick','<code>CUENTA</code>, <code>CUENTA_LATCH</code>, <code>ERRORES</code>'],
-['ticks_grifo','Interna (hdl/ticks_grifo.vhd)','Base de tiempo del ICD y 8 canales con periodo y fase programables. Dos salidas: <code>irq</code> (CPU0: 100, 50, 10 Hz) e <code>irq1</code> (CPU1: 5 Hz, 1 Hz y 100 Hz propio)','<code>TICKS</code>, <code>SUBTICKS</code>, <code>PENDING</code>, <code>IRQ_EN</code> (CPU0), <code>IRQ_EN1</code> (CPU1), <code>CANAL0..7</code>'],
+['ticks_grifo','Interna (hdl/ticks_grifo.vhd)','Base de tiempo del ICD y 8 canales con periodo y fase programables. Dos salidas: <code>irq</code> (CPU0: 100, 50, 10, 5 y 1 Hz) e <code>irq1</code> (CPU1: su 100 Hz de control, en el mismo instante)','<code>TICKS</code>, <code>SUBTICKS</code>, <code>PENDING</code>, <code>IRQ_EN</code> (CPU0), <code>IRQ_EN1</code> (CPU1), <code>CANAL0..7</code>'],
 ['pwm_motores','MDD10A: PWM + DIR ×2','PWM de 20 kHz con signo; el signo pone DIR','<code>DUTY_R</code>, <code>DUTY_L</code> (±1000 = ±100 %)'],
 ['pwm_servo','Servo S3102','Pulso de 50 Hz','<code>PULSO_US</code> (1000–2000)']];
 document.getElementById('tb').innerHTML=T.map(r=>`<tr>${r.map((c,i)=>`<td data-l="${['Bloque','Conecta con','Qué hace','Registros'][i]}">${i==0?'<b>'+c+'</b>':c}</td>`).join('')}</tr>`).join('');

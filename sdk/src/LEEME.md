@@ -5,8 +5,8 @@ Solo las fuentes (`.c` y `.h`), no el espacio de trabajo del SDK (`.metadata`, e
 **Dos núcleos (AMP):** ver `../LEEME_AMP.md`.
 
 - `comun/`: lo que usan los dos programas: `memoria_compartida.h/.c`, `amp_config.h`, `ticks_grifo.h/.c`.
-- `cpu0/main_cpu0.c`: ARM 1, control y guiado. Arranca a la CPU1 y la despierta cada 10 ms.
-- `cpu1/main_cpu1.c`: ARM 2, comunicaciones (MAVLink por el XBee, RPi4, log en la SD).
+- `cpu0/main_cpu0.c`: ARM0, entradas y comunicaciones: todos los sensores, MAVLink por el XBee, RPi4 (y lidar). Arranca a la CPU1 y le publica los sensores cada 10 ms.
+- `cpu1/main_cpu1.c`: ARM1: fusión, modo, guiado, PID, PWM de motores y servo, log en la SD.
 
 Archivos que irás añadiendo:
 
