@@ -10,7 +10,8 @@
  * Duerme (WFI) hasta una interrupción del INTC. Entonces:
  *   - pasa los bytes recibidos por el parser MAVLink → HEARTBEAT de GRIFO al failsafe,
  *     el resto de mensajes de subida a la cola de la CPU0;
- *   - a 100 Hz: si la CPU0 publicó (semáforo 'tick'), copia el estado; envía ecos y log;
+ *   - a 100 Hz: si la CPU0 publicó (semáforo 'tick'), copia el estado; envía ecos y escribe
+ *     el log de la SD en tramas $GU (log_sd.c, ICD 4.12);
  *   - a 5 Hz y 1 Hz: envía la telemetría.
  * ============================================================================= */
 #include <stddef.h>
@@ -26,6 +27,7 @@
 #include "timers_fit.h"
 #include "reloj.h"
 #include "bateria_pico.h"
+#include "log_sd.h"
 
 static XIntc intc;
 static volatile uint32_t g_ev;        /* ritmos pendientes (bits EV_*, timers_fit.h) */
@@ -33,6 +35,11 @@ static EstadoUgv ugv;                 /* copia local del estado publicado por la
 static Enlace enlace;                 /* estadísticas del XBee (las lleva la CPU1) */
 static BatRx g_bat_rx;                /* lector de la trama $BAT de la Pico (ICD 10.7) */
 static Bateria bat;                   /* lo que se publica a la CPU0 */
+
+/* Para el log de la SD: lo que llegó de GRIFO, hasta que la CPU0 lo acepta o lo rechaza (eco) */
+static Mision   mis_rx;               /* ítems de la misión según llegan (MISSION_COUNT + MISSION_ITEM_INT) */
+static uint16_t cmd_rx;               /* último COMMAND_LONG: número y sus dos primeros parámetros */
+static float    cmd_p1, cmd_p2;
 
 /* Bytes del XBee: la interrupción los mete, el bucle los saca. */
 #define RX_N 1024u
@@ -101,6 +108,42 @@ static void enviar(const mavlink_message_t *msg)
     for (i = 0; i < n; i++) XUartLite_SendByte(XBEE_BASE, buf[i]);
 }
 
+/* Lo que la CPU0 aceptó o rechazó va al log de la SD (ICD 4.12) */
+static void anotar_en_log(const mavlink_message_t *msg)
+{
+    switch (msg->msgid) {
+    case MAVLINK_MSG_ID_PARAM_VALUE: {
+        mavlink_param_value_t pv;
+        mavlink_msg_param_value_decode(msg, &pv);
+        log_sd_par(pv.param_id, pv.param_value, 0);
+        if (strncmp(pv.param_id, "LOG_HZ", 16) == 0) log_sd_set_hz((uint8_t)pv.param_value);
+        break;
+    }
+    case MAVLINK_MSG_ID_COMMAND_ACK: {
+        const uint16_t c = mavlink_msg_command_ack_get_command(msg);
+        log_sd_cmd(c, c == cmd_rx ? cmd_p1 : 0.0f, c == cmd_rx ? cmd_p2 : 0.0f, mavlink_msg_command_ack_get_result(msg));
+        break;
+    }
+    case MAVLINK_MSG_ID_MISSION_ACK:
+        log_sd_mision(&mis_rx, mavlink_msg_mission_ack_get_type(msg));
+        break;
+    case MAVLINK_MSG_ID_STATUSTEXT: {
+        /* Eventos de la CPU0 (failsafes…): STATUSTEXT con el texto "E<código> <texto>", p. ej. "E5 Failsafe de enlace" */
+        char t[MAVLINK_MSG_STATUSTEXT_FIELD_TEXT_LEN + 1];
+        unsigned codigo = 0;
+        int i = 1;
+        mavlink_msg_statustext_get_text(msg, t);
+        t[MAVLINK_MSG_STATUSTEXT_FIELD_TEXT_LEN] = '\0';
+        if (t[0] != 'E') break;
+        while (t[i] >= '0' && t[i] <= '9') codigo = codigo * 10u + (unsigned)(t[i++] - '0');
+        if (i > 1 && t[i] == ' ') log_sd_evento((uint8_t)codigo, t + i + 1);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 /* Un eco preparado por la CPU0: solo se le pone cabecera y CRC. */
 static void enviar_respuesta(const McMensaje *m)
 {
@@ -113,6 +156,7 @@ static void enviar_respuesta(const McMensaje *m)
     mavlink_finalize_message_chan(&msg, UGV_SYSID, UGV_COMPID, MAVLINK_COMM_1,
                                   e->min_msg_len, m->len, e->crc_extra);
     enviar(&msg);
+    anotar_en_log(&msg);
 }
 
 static void enviar_5hz(void)
@@ -155,15 +199,40 @@ static void procesar(const mavlink_message_t *msg)
         }
         return;
     }
+    /* Para el log: se guarda lo necesario hasta que llegue el eco de la CPU0 */
+    switch (msg->msgid) {
+    case MAVLINK_MSG_ID_COMMAND_LONG:
+        cmd_rx = mavlink_msg_command_long_get_command(msg);
+        cmd_p1 = mavlink_msg_command_long_get_param1(msg);
+        cmd_p2 = mavlink_msg_command_long_get_param2(msg);
+        break;
+    case MAVLINK_MSG_ID_MISSION_COUNT:
+        mis_rx.n = mavlink_msg_mission_count_get_count(msg);
+        if (mis_rx.n > UGV_MAX_WP) mis_rx.n = UGV_MAX_WP;
+        break;
+    case MAVLINK_MSG_ID_MISSION_ITEM_INT: {
+        const uint16_t k = mavlink_msg_mission_item_int_get_seq(msg);
+        if (k < UGV_MAX_WP) {
+            mis_rx.wp[k].lat_e7 = mavlink_msg_mission_item_int_get_x(msg);
+            mis_rx.wp[k].lon_e7 = mavlink_msg_mission_item_int_get_y(msg);
+            mis_rx.wp[k].radio_llegada_m = mavlink_msg_mission_item_int_get_param2(msg);
+        }
+        break;
+    }
+    case MAVLINK_MSG_ID_GRIFO_TUNING_SETPOINT:   /* se repite a 5 Hz: log_sd_ref solo graba los cambios */
+        log_sd_ref(mavlink_msg_grifo_tuning_setpoint_get_test_id(msg), mavlink_msg_grifo_tuning_setpoint_get_seq(msg),
+                   mavlink_msg_grifo_tuning_setpoint_get_loop(msg), mavlink_msg_grifo_tuning_setpoint_get_reference(msg),
+                   mavlink_msg_grifo_tuning_setpoint_get_aux(msg));
+        break;
+    default:
+        break;
+    }
     if (msg->len > MC_PAYLOAD) return;
     m.msgid = msg->msgid; m.len = msg->len;
     m.sysid = msg->sysid; m.compid = msg->compid; m.reservado = 0;
     memcpy(m.payload, _MAV_PAYLOAD(msg), msg->len);
     if (mc_cmd_poner(&m) != 0) enlace.tx_descartados++;   /* la CPU0 no da abasto */
 }
-
-/* Una línea CSV por tick en CTRL_nnnn.CSV, con el formato del ICD 4.12 (GRIFO lo abre en Análisis → Log) */
-static void log_sd_escribir(const EstadoUgv *e) { (void)e; /* TODO: xilffs (FatFs) */ }
 
 /* Igual que en tu ARM1 de ASM_TEST1: XIntc en modo real + excepción IRQ de la CPU1. */
 static int iniciar_intc(void)
@@ -208,6 +277,8 @@ int main(void)
     XUartLite_WriteReg(BAT_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
     if (iniciar_intc() != 0) return -2;
     MC->cpu1_listo = 1;                 /* los FIT ya corren desde el reset: solo avisamos */
+    /* Log de la SD (ICD 4.12). Sin tarjeta, el UGV funciona igual, sin log. TODO: LOG_HZ guardado y nombre del vehículo */
+    (void)log_sd_abrir(GRIFO_FW, "GRIFO-UGV1", 20u, reloj_ticks());
 
     for (;;) {
         while (rx_cola != rx_cabeza) {                       /* 1. bytes recibidos */
@@ -229,7 +300,7 @@ int main(void)
             t_ant = t;
             if (mc_hay_estado_nuevo(&visto_tick)) mc_leer_estado(&ugv);   /* semáforo */
             while (mc_resp_sacar(&m)) enviar_respuesta(&m);                /* ecos */
-            while (mc_log_sacar(&foto)) log_sd_escribir(&foto);            /* log */
+            while (mc_log_sacar(&foto)) log_sd_tick(&foto, &enlace);       /* log $GU */
             atender_bateria(t);                                            /* Pico + INA226 */
         }
         if (ev & EV_5HZ) enviar_5hz();                       /* 3. telemetría */

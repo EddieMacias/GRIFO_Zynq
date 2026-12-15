@@ -179,7 +179,9 @@ static void atender_subida(const McMensaje *m)
         break;
     }
     /* TODO: MISSION_COUNT / MISSION_ITEM_INT, COMMAND_LONG, UGV_CONFIG_*, GRIFO_GAIN_LOCK,
-     *       GRIFO_TUNING_SETPOINT … con el mismo patrón: decode, aplicar, eco por mc_resp_poner. */
+     *       GRIFO_TUNING_SETPOINT … con el mismo patrón: decode, aplicar, eco por mc_resp_poner.
+     *       TUNING_SETPOINT: poner g_ugv.estado.test_id (va al log $GUCTL; 0 al terminar la prueba).
+     *       Eventos para el log (failsafes): STATUSTEXT "E<código> <texto>" por mc_resp_poner (ICD 4.12). */
     default:
         break;
     }

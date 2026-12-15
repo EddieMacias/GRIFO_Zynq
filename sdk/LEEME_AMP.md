@@ -74,7 +74,8 @@ Mapa de memoria:
   del PS (*PL-PS Interrupt Ports → Core1_nIRQ*). Sus entradas por `xlconcat_1`:
   `fit_cpu1_100hz` [0], `fit_cpu1_5hz` [1], `fit_cpu1_1hz` [2], UART XBee [3], UART RPi4 [4], UART BAT (Pico) [5].
   *Number of Interrupt Inputs* = 6 y el tipo de cada entrada en **Auto** (todas son de flanco de subida).
-- La SD (SD0 del PS) la usa solo la CPU1: activa **xilffs** en el BSP de la CPU1.
+- La SD (SD0 del PS) la usa solo la CPU1: activa **xilffs** en el BSP de la CPU1 (opciones por defecto;
+  nombres 8.3 `LOG_nnnn.TXT`, no hace falta LFN). El log va en tramas `$GU` (`cpu1/log_sd.c`, ICD 4.12).
 - Nombra las UART `axi_uartlite_gps`, `axi_uartlite_imu`, `axi_uartlite_bat`, `axi_uartlite_xbee`, `axi_uartlite_rpi`
   y ponlas a **115200** (ver `constraints/LEEME.md`).
 
@@ -82,7 +83,8 @@ Mapa de memoria:
 
 Hecho (compila en C89; **no probado aún en la Zybo**): memoria compartida, arranque de la CPU1 (copiado de tu ASM_TEST1),
 GIC en la CPU0 y AXI INTC en la CPU1, semáforo de estado, colas, failsafe de enlace, HEARTBEAT, SYS_STATUS,
-ATTITUDE y el eco de PARAM_SET.
+ATTITUDE, el eco de PARAM_SET y el **log de la SD en tramas `$GU`** (`cpu1/log_sd.c`; probado en el PC con
+`sdk/test/test_log_sd.c`, que escribe un `LOG_0000.TXT` que GRIFO abre sin tramas descartadas).
 
 Falta: el resto de mensajes de telemetría (ICD 2b), misión, comandos y configs en la CPU0,
-la UART de la RPi4 y el log con FatFs (`xilffs`) en la CPU1.
+y la UART de la RPi4 en la CPU1.
