@@ -29,6 +29,7 @@ typedef struct {
     uint8_t pos_modo;       /* posición de CH5 con histéresis */
     uint8_t pos_sentido;    /* posición de CH6 con histéresis */
     uint8_t inicializado;   /* la primera lectura válida no cuenta como cambio */
+    uint8_t manual_bloqueado; /* 1 = protección de batería: MANUAL solo tras sacar y volver a bajar CH5 */
 } FsmModo;
 
 void fsm_iniciar(FsmModo *f);

@@ -58,15 +58,19 @@ static const char *motivo_no(const FsmModo *f, const EstadoUgv *u, uint8_t modo,
     if (!u->estado.armado) return "Vehiculo desarmado";
     switch (modo) {
     case MODO_AUTO:
+        if (u->bateria.sin_medida) return "Sin medida de bateria";
+        if (u->bateria.estado >= 1u) return "Bateria baja";
         if (u->estado.bloqueo_ganancias != 1u) return "Ganancias sin bloquear";   /* LOCKED */
         if (u->mision.n < 2u) return "Sin mision cargada";
         if (!u->fusion.rumbo_valido) return "Sin rumbo: avanza unos metros";
         return 0;
     case MODO_RTL:
         if (u->mision.n < 1u) return "Sin Home";
+        if (u->bateria.estado >= 3u) return "Bateria en proteccion";
         if (!u->fusion.rumbo_valido) return "Sin rumbo: avanza unos metros";
         return 0;
     case MODO_TUNING:
+        if (u->bateria.estado >= 2u) return "Bateria critica";
         if (u->estado.bloqueo_ganancias != 0u) return "Ganancias bloqueadas";    /* UNLOCKED */
         return 0;
     default:
@@ -95,8 +99,9 @@ void fsm_modo_tick(FsmModo *f, EstadoUgv *u, uint8_t sin_enlace)
     }
     if (rc->radio_perdida) return;                    /* el interruptor no cuenta: failsafes */
 
+    if (f->pos_modo != POS_ABAJO) f->manual_bloqueado = 0u;
     if (f->pos_modo == POS_ABAJO) {                   /* la radio siempre gana */
-        u->estado.modo = MODO_MANUAL;
+        u->estado.modo = f->manual_bloqueado ? MODO_HOLD : MODO_MANUAL;
     } else if (f->pos_modo == POS_CENTRO) {           /* nadie mueve el UGV */
         u->estado.modo = MODO_HOLD;
     } else if (ant != POS_ARRIBA) {                   /* acaba de subir: intentar AUTO */

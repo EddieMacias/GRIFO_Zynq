@@ -104,7 +104,10 @@ UART Lite en Vivado) y se conecta solo, con la ID 66.
 **Fusión del rumbo** (`cpu0/fusion_cpu0.c`, probada con `sdk/test/test_fusion_cpu0.c`): filtro complementario
 giróscopo + rumbo de avance del GPS (ICD 10.2), arranque con 3 épocas coincidentes, sesgo estimado parado y
 avanzando. AUTO y RTL exigen `rumbo_valido`: tras encender, avanza unos metros en MANUAL.
+**Batería** (`cpu0/bateria_cpu0.c`, probada con `sdk/test/test_bateria_cpu0.c`): filtro de 2 s, celdas 3S/6S,
+aviso, crítica (AUTO → RTL) y protección (HOLD) tras 3 s seguidos, evento 7, % restante y compensación
+de voltaje del PWM con `MOTORVNOM`.
 
 Falta: el resto de mensajes de telemetría (ICD 2b), configs (UGV_CONFIG_*) y bloqueo de ganancias
-en la CPU0, los umbrales de batería (evento 7),
+en la CPU0,
 y la UART de la RPi4 en la CPU1.

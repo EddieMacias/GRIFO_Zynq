@@ -29,6 +29,7 @@
 #include "mision_cpu0.h"
 #include "guiado_cpu0.h"
 #include "fusion_cpu0.h"
+#include "bateria_cpu0.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
@@ -43,6 +44,7 @@ static Failsafes g_fs;                /* failsafes de enlace y radio (eventos_cp
 static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 4.10) */
 static FsmModo g_fsm;                 /* interruptor CH5 y comandos de GRIFO (modos_cpu0.c) */
 static CargaMision g_carga;           /* subida y relectura de la misión (mision_cpu0.c) */
+static ProtBateria g_bat;             /* umbrales por celda (bateria_cpu0.c, ICD 10.7) */
 static FusionRumbo g_fus;             /* rumbo IMU + GPS (fusion_cpu0.c, ICD 10.2) */
 static Guia g_guia;                   /* guiado por waypoints, RTL y manual (guiado_cpu0.c) */
 
@@ -182,8 +184,9 @@ static void escribir_pwm(void)
     uint16_t servo = g_ugv.config.pwm_centro ? g_ugv.config.pwm_centro : 1500u;
 
     if (g_ugv.estado.modo != 1u) {                              /* 1 = HOLD */
-        l = (int16_t)(k->control_ruedaL_pwm_out * 10.0f);       /* % → milésimas */
-        r = (int16_t)(k->control_ruedaR_pwm_out * 10.0f);
+        float fv = bat_factor_pwm(&g_ugv);                      /* compensación de voltaje (MOTORVNOM) */
+        l = (int16_t)(k->control_ruedaL_pwm_out * 10.0f * fv);  /* % → milésimas */
+        r = (int16_t)(k->control_ruedaR_pwm_out * 10.0f * fv);
         if (k->control_heading_pwm_out != 0u) servo = k->control_heading_pwm_out;
     }
     if (l > 0) g_sentido_l = 1; else if (l < 0) g_sentido_l = -1;
@@ -195,17 +198,24 @@ static void escribir_pwm(void)
  * para sus failsafes (umbrales por celda, volver a Home, HOLD) y para el System Health. */
 static void leer_bateria(void)
 {
-    Bateria *b = &g_ugv.bateria;
+    Bateria *b = &g_ugv.bateria, nueva;
 
-    mc_leer_bateria(b);
+    mc_leer_bateria(&nueva);                     /* lo que midió la Pico (CPU1) */
+    switch (bat_tick(&g_bat, &g_ugv, &nueva)) {  /* filtro, celdas, umbrales, % y evento 7 */
+    case BAT_A_RTL:                              /* crítica en AUTO: a Home (sin Home, HOLD) */
+        g_ugv.estado.modo = g_ugv.mision.n >= 1u ? 3u : 1u;
+        break;
+    case BAT_A_HOLD:                             /* protección: HOLD en cualquier modo */
+        g_ugv.estado.modo = 1u;
+        g_fsm.manual_bloqueado = 1u;             /* MANUAL solo si el piloto vuelve a bajar CH5 */
+        break;
+    default: break;
+    }
     g_ugv.salud.frames_ok[SENSOR_BIT_BAT]   = (uint16_t)b->tramas_ok;
     g_ugv.salud.frames_err[SENSOR_BIT_BAT]  = (uint16_t)b->tramas_err;
     g_ugv.salud.ultimo_tick[SENSOR_BIT_BAT] = b->tick_ultima;
     if (!b->sin_medida && b->pico_estado == 0u) g_ugv.salud.sensor_status |=  (uint16_t)(1u << SENSOR_BIT_BAT);
     else                                        g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_BAT);
-    /* TODO: filtro de 2 s, CELDAS, umbrales por celda (aviso/crítica/protección), restante_pct.
-     *       Al cruzar cada umbral (una vez): ev_enviar(EVT_FS_BATERIA, SEV_AVISO o SEV_CRITICA,
-     *       "Bateria critica: RTL" / "Bateria: HOLD") y cambiar el modo. */
 }
 
 /* Mensajes de subida que llegan de la CPU1: aquí se aplican y se contesta el eco. */
@@ -321,6 +331,7 @@ int main(void)
     mision_iniciar(&g_carga);
     guia_iniciar(&g_guia);
     fus_iniciar(&g_fus);
+    bat_iniciar(&g_bat);
     g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
