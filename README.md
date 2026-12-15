@@ -14,7 +14,7 @@ La estación de tierra GRIFO está en otro repositorio (`GCS_prototipo`). Los do
 | `constraints/` | `.xdc` de la Zybo |
 | `bd/` | Diseño de bloques exportado como `.tcl` |
 | `ip/` | IP cores propios empaquetados |
-| `sdk/src/` | Código C del PS para el Xilinx SDK (parsers, FSM de modo, control, MAVLink) |
+| `sdk/src/` | Código C del PS para el Xilinx SDK: `cpu0/` control y guiado, `cpu1/` comunicaciones, `comun/` memoria compartida (AMP, ver `sdk/LEEME_AMP.md`) |
 | `matlab/` | Modelos de Simulink y el código generado |
 | `scripts/` | Scripts Tcl para recrear el proyecto |
 | `docs/` | Diagrama de bloques propuesto (`diagrama_bloques.html`, se abre con doble clic) |

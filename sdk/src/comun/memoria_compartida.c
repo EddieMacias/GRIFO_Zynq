@@ -1,0 +1,159 @@
+/* memoria_compartida.c · ver memoria_compartida.h (C89, SDK 2014.4) */
+#include <string.h>
+#include "memoria_compartida.h"
+#include "xil_mmu.h"
+#include "xpseudo_asm.h"
+
+/* Barrera: todo lo escrito antes es visible para el otro núcleo antes de seguir. */
+#define BARRERA()  dmb()
+
+void mc_preparar_ocm(void)
+{
+    /* Atributos de la nota de aplicación XAPP1079 (AMP bare-metal en Zynq):
+     * memoria compartida, sin caché. Una sección de 1 MB que contiene 0xFFFF0000. */
+    Xil_SetTlbAttributes(MC_BASE, 0x14de2);
+}
+
+/* =============================== CPU0 ===================================== */
+void mc_iniciar_cpu0(void)
+{
+    memset((void *)MC, 0, sizeof(MemCompartida));
+    MC->version = MC_VERSION;
+    BARRERA();
+    MC->magia = MC_MAGIA;
+    MC->cpu0_listo = 1;
+    BARRERA();
+}
+
+void mc_arrancar_cpu1(uint32_t direccion)
+{
+    *(volatile uint32_t *)MC_CPU1_ARRANQUE = direccion;
+    dsb();
+    sev();                                      /* despierta a la CPU1 de la Boot ROM */
+}
+
+int mc_esperar_cpu1(uint32_t intentos)
+{
+    while (intentos--) {
+        if (MC->cpu1_listo) return 0;
+    }
+    return -1;
+}
+
+void mc_publicar_estado(const EstadoUgv *e)
+{
+    MC->estado_seq++;                           /* impar: escribiendo */
+    BARRERA();
+    memcpy((void *)&MC->estado, e, sizeof(EstadoUgv));
+    BARRERA();
+    MC->estado_seq++;                           /* par: listo */
+    BARRERA();
+}
+
+void mc_avisar_ritmos(uint32_t tick, uint32_t ritmos)
+{
+    int i;
+    MC->tick = tick;
+    for (i = 0; i < MC_N_RITMOS; i++)
+        if (ritmos & (1u << i)) MC->ritmo_cnt[i]++;
+    BARRERA();
+}
+
+int mc_log_poner(const EstadoUgv *e)
+{
+    uint32_t cab = MC->log_cabeza;
+    if (cab - MC->log_cola >= MC_LOG_N) { MC->log_perdidos++; return -1; }
+    memcpy((void *)&MC->log[cab & (MC_LOG_N - 1)], e, sizeof(EstadoUgv));
+    BARRERA();
+    MC->log_cabeza = cab + 1;
+    return 0;
+}
+
+int mc_cmd_sacar(McMensaje *m)
+{
+    uint32_t cola = MC->cmd_cola;
+    if (cola == MC->cmd_cabeza) return 0;
+    BARRERA();
+    memcpy(m, (const void *)&MC->cmd[cola & (MC_CMD_N - 1)], sizeof(McMensaje));
+    BARRERA();
+    MC->cmd_cola = cola + 1;
+    return 1;
+}
+
+int mc_resp_poner(const McMensaje *m)
+{
+    uint32_t cab = MC->resp_cabeza;
+    if (cab - MC->resp_cola >= MC_RESP_N) return -1;
+    memcpy((void *)&MC->resp[cab & (MC_RESP_N - 1)], m, sizeof(McMensaje));
+    BARRERA();
+    MC->resp_cabeza = cab + 1;
+    return 0;
+}
+
+/* =============================== CPU1 ===================================== */
+int mc_esperar_magia(uint32_t intentos)
+{
+    while (intentos--) {
+        if (MC->magia == MC_MAGIA && MC->version == MC_VERSION) return 0;
+    }
+    return -1;
+}
+
+void mc_leer_estado(EstadoUgv *e)
+{
+    uint32_t s1, s2;
+    do {
+        s1 = MC->estado_seq;
+        BARRERA();
+        memcpy(e, (const void *)&MC->estado, sizeof(EstadoUgv));
+        BARRERA();
+        s2 = MC->estado_seq;
+    } while ((s1 & 1u) || s1 != s2);            /* la CPU0 escribía a mitad: repetir */
+}
+
+uint32_t mc_ritmos_nuevos(uint32_t visto[MC_N_RITMOS])
+{
+    uint32_t bits = 0, c;
+    int i;
+    for (i = 0; i < MC_N_RITMOS; i++) {
+        c = MC->ritmo_cnt[i];
+        if (c != visto[i]) {
+            if (i == MC_R_100HZ && c - visto[i] > 1u) MC->cpu1_atrasos += c - visto[i] - 1u;
+            visto[i] = c;
+            bits |= 1u << i;
+        }
+    }
+    return bits;
+}
+
+int mc_log_sacar(EstadoUgv *e)
+{
+    uint32_t cola = MC->log_cola;
+    if (cola == MC->log_cabeza) return 0;
+    BARRERA();
+    memcpy(e, (const void *)&MC->log[cola & (MC_LOG_N - 1)], sizeof(EstadoUgv));
+    BARRERA();
+    MC->log_cola = cola + 1;
+    return 1;
+}
+
+int mc_cmd_poner(const McMensaje *m)
+{
+    uint32_t cab = MC->cmd_cabeza;
+    if (cab - MC->cmd_cola >= MC_CMD_N) return -1;
+    memcpy((void *)&MC->cmd[cab & (MC_CMD_N - 1)], m, sizeof(McMensaje));
+    BARRERA();
+    MC->cmd_cabeza = cab + 1;
+    return 0;
+}
+
+int mc_resp_sacar(McMensaje *m)
+{
+    uint32_t cola = MC->resp_cola;
+    if (cola == MC->resp_cabeza) return 0;
+    BARRERA();
+    memcpy(m, (const void *)&MC->resp[cola & (MC_RESP_N - 1)], sizeof(McMensaje));
+    BARRERA();
+    MC->resp_cola = cola + 1;
+    return 1;
+}

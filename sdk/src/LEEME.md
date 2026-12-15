@@ -1,10 +1,15 @@
 # sdk/src/ · Código C del PS (Xilinx SDK 2014.4)
 
-Solo las fuentes (`.c` y `.h`), no el espacio de trabajo del SDK (`.metadata`, el BSP ni la plataforma de hardware). Por ejemplo:
+Solo las fuentes (`.c` y `.h`), no el espacio de trabajo del SDK (`.metadata`, el BSP ni la plataforma de hardware).
 
-- **`ticks_grifo.h/.c`** (hecho): driver del planificador de interrupciones.
-- **`ejemplo_planificador.c`** (hecho): configura el GIC y reparte el trabajo por canal (100 Hz control, 10 Hz batería, 5 Hz y 1 Hz MAVLink).
-- `main.c`: bucle principal a 100 Hz.
+**Dos núcleos (AMP):** ver `../LEEME_AMP.md`.
+
+- `comun/`: lo que usan los dos programas: `memoria_compartida.h/.c`, `amp_config.h`, `ticks_grifo.h/.c`.
+- `cpu0/main_cpu0.c`: ARM 1, control y guiado. Arranca a la CPU1 y la despierta cada 10 ms.
+- `cpu1/main_cpu1.c`: ARM 2, comunicaciones (MAVLink por el XBee, RPi4, log en la SD).
+
+Archivos que irás añadiendo:
+
 - `parser_gps.c`: NMEA del M9N (UART, 115200).
 - `parser_imu.c`: tramas UART-RVC de la BNO085.
 - `fsm_modo.c`: MANUAL / HOLD / AUTO según CH5.
