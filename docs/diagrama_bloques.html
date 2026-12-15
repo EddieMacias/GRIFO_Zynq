@@ -91,8 +91,7 @@ ol.loop b{font-weight:600}
     <h2>Por decidir contigo</h2>
     <p class="sec">Lo que cambia el diseño según tu placa y tu proyecto actual.</p>
     <div class="dec">
-      <div><b>IMU en fase 2 (3 Mbaud):</b> con UART Lite a 100 MHz sale un 4 % de error. Esa UART irá con un <code>Clocking Wizard</code> de 48 MHz (48 MHz / 16 = 3 Mbaud exactos); en la fase 1 (115200) no hace falta.</div>
-      <div><b>IMU en fase 2 (SH-2 a 3 Mbaud):</b> con 100 MHz no sale exacto. El 16550 admite un reloj externo XIN de 48 MHz: 48 MHz / 16 = 3 Mbaud.</div>
+      <div><b>IMU Yahboom CMP10A:</b> configurarla una vez desde su programa de PC a 115200 y 100 Hz (acel + giro + ángulos), y hacer la prueba de signos montada en el UGV.</div>
       <div><b>Pines:</b> qué Pmod de la Zybo lleva cada señal (encoders, PWM, radio, UART). Va en el <code>.xdc</code>.</div>
       <div><b>Sistema del PS:</b> <b>AMP bare-metal</b> con el esquema de tu ASM_TEST1: BSP <i>standalone_v4_91</i> de <code>sdk_repo</code>, CPU1 arrancada por <code>0x24</code> + reset por SLCR, CPU0 en <code>0x01000000</code> y CPU1 en <code>0x04000000</code>. Los bloques propios con AXI se empaquetan como IP, porque 2014.4 no tiene <i>Add Module</i>.</div>
     </div>
@@ -105,7 +104,7 @@ ol.loop b{font-weight:600}
 const s=document.getElementById('d');
 const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida, b bidireccional, f futuro, e EMIO
  ['GPS M9N','UART 115200 · NMEA 5 Hz','AXI UART Lite · GPS','115200 · FIFO 16 B','i'],
- ['IMU BNO085','RVC 115200 → SH-2 3 Mbaud','AXI UART Lite · IMU','115200 · fase 2: 3 Mbaud','i'],
+ ['IMU Yahboom CMP10A','UART 115200 · 100 Hz · 0x55','AXI UART Lite · IMU','115200 · acel, giro, ángulos','i'],
  ['XBee-PRO 900HP','UART 115200 ↔ GRIFO','AXI UART Lite · XBee','115200 · MAVLink, sin CTS','b'],
  ['Raspberry Pi 4','UART 115200 · MAVLink','AXI UART Lite · RPi','115200 · MAVLink','b'],
  ['ZED-F9P (futuro)','UART 115200 · RTK','AXI UART Lite · F9P','se añade al comprarlo','f'],
@@ -115,7 +114,7 @@ const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida,
  ['INA226','I²C · voltaje y corriente','EMIO · I²C0 del PS','paso directo, sin AXI','e'],
  ['MDD10A (2 canales)','PWM + DIR · 20 kHz','pwm_motores','±100 % con signo','o'],
  ['Servo S3102','50 Hz · 1000–2000 µs','pwm_servo','registro en µs','o']];
-const P=[['Leer sensores','NMEA, RVC, encoders, RC, I²C'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD','100 Hz, con tick']];
+const P=[['Leer sensores','NMEA, IMU 0x55, encoders, RC, I²C'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD','100 Hz, con tick']];
 const X={ex:16,ew:184,pl:236,plw:440,a:256,aw:200,bus:478,b:500,bw:160,ps:700,psw:380,p:712,pw:214,z:938,zw:128,r:1104,rw:120};
 const ry=i=>56+i*62, rh=46, py=i=>56+i*84, ph=56;
 const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));

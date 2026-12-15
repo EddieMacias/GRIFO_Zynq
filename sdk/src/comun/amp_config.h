@@ -35,6 +35,14 @@
 #  define INTC1_ID  XPAR_INTC_0_DEVICE_ID
 #endif
 
+#ifndef IMU_BASE
+#  ifdef XPAR_AXI_UARTLITE_IMU_BASEADDR
+#    define IMU_BASE XPAR_AXI_UARTLITE_IMU_BASEADDR
+#  else
+#    define IMU_BASE 0x42C10000u    /* cópiala del Address Editor si cambia */
+#  endif
+#endif
+
 #ifndef XBEE_BASE
 #  ifdef XPAR_AXI_UARTLITE_XBEE_BASEADDR
 #    define XBEE_BASE XPAR_AXI_UARTLITE_XBEE_BASEADDR

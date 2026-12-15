@@ -11,7 +11,7 @@ Solo las fuentes (`.c` y `.h`), no el espacio de trabajo del SDK (`.metadata`, e
 Archivos que irás añadiendo:
 
 - `parser_gps.c`: NMEA del M9N (UART, 115200).
-- `parser_imu.c`: tramas UART-RVC de la BNO085.
+- `comun/imu_cmp10a.c`: tramas 0x55 de la IMU Yahboom CMP10A (ICD 10.2). Ya hecho y probado en el PC.
 - `fsm_modo.c`: MANUAL / HOLD / AUTO según CH5.
 - `mavlink_enlace.c`: envío y recepción de MAVLink por el XBee.
 
