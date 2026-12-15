@@ -34,6 +34,9 @@ Mapa de memoria:
 ## Pasos en el SDK 2014.4
 
 1. **Exportar el hardware** desde Vivado (*File → Export → Export Hardware*, con bitstream) y *Launch SDK*.
+1b. **Repositorio AMP (XAPP1079):** si el BSP no acepta `-DUSE_AMP=1` o la CPU1 no arranca,
+   añade tu carpeta `Repositorios AMP/sdk_repo` en *Xilinx Tools → Repositories → New…* y
+   crea los BSP con ese *standalone* modificado. Es la misma que usaste en tu prueba ASM_TEST1.
 2. **BSP de la CPU0:** *File → New → Board Support Package* → procesador `ps7_cortexa9_0`, *standalone*.
 3. **BSP de la CPU1:** otro BSP → procesador **`ps7_cortexa9_1`**. En *Board Support Package Settings →
    drivers → cpu_cortexa9 → extra_compiler_flags* añade **`-DUSE_AMP=1`** (no borres lo que ya hay).

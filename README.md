@@ -4,6 +4,9 @@ Firmware de la **Zybo Zynq** del UGV del proyecto GRIFO: la lógica programable 
 
 **Herramientas:** Vivado 2014.4 y Xilinx SDK 2014.4 (bare-metal, *standalone*).
 
+**Placa:** Digilent Zybo, **xc7z010-1clg400** (board part `digilentinc.com:zybo:part0:1.0`), FCLK0 = 100 MHz.
+Es el mismo punto de partida que tu proyecto `Mavlink` (diseño `System_Comms`).
+
 La estación de tierra GRIFO está en otro repositorio (`GCS_prototipo`). Los dos hablan **MAVLink 2** con el dialecto `grifo.xml`, por el XBee.
 
 ## Carpetas
