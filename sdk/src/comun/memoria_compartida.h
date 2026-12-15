@@ -15,15 +15,15 @@
  * BSP standalone_v4_91 modificado (sdk_repo), vector cpu1_catch en 0x24, y
  * reset de la CPU1 por el SLCR (A9_CPU_RST_CTRL). Ver mc_arrancar_cpu1().
  *
- * Despertar: cada núcleo tiene su propia interrupción del MISMO bloque ticks_grifo
- * (irq → GIC de la CPU0; irq1 → AXI INTC → Core1_nIRQ de la CPU1). Los dos ritmos
- * salen del mismo contador, así que van sincronizados sin SGI.
+ * Despertar: cada núcleo tiene sus propios fit_timer en la PL (timers_fit.h):
+ * fit_cpu0_* → GIC de la CPU0; fit_cpu1_* → AXI INTC → Core1_nIRQ de la CPU1.
+ * Todos usan el mismo reloj (FCLK_CLK1) y salen del reset a la vez: van en fase sin SGI.
  *
  * Regla de oro (en vez de un cerrojo): CADA PALABRA LA ESCRIBE UN SOLO NÚCLEO.
  *   - El "semáforo": CPU0 escribe en 'tick' el último tick que publicó. La CPU1
  *     compara con el que vio: si cambió, hay estado nuevo.
- *   - Los tiempos (hb_gcs_tick…) se miden con el contador TICKS del bloque, que
- *     los dos núcleos leen igual.
+ *   - Los tiempos (hb_gcs_tick…) se miden con reloj_ticks() (Global Timer del PS),
+ *     que los dos núcleos leen igual (reloj.h).
  *   - Datos grandes (estado del UGV): con contador de secuencia (seqlock). CPU0 lo pone
  *     impar mientras escribe y par al terminar; CPU1 copia y repite si cambió a mitad.
  *   - Colas (log, comandos de subida, respuestas): anillos de un productor y un

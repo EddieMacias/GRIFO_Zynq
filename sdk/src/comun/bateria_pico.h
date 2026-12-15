@@ -5,7 +5,7 @@
  *   hh = XOR de los caracteres entre '$' y '*', en hexadecimal.
  *
  * Uso (CPU0): en la interrupción de la UART Lite BAT, por cada byte
- *     bat_byte(&g_bat_rx, byte, tg_ticks());
+ *     bat_byte(&g_bat_rx, byte, reloj_ticks());
  * y en leer_bateria() (10 Hz) se usan los campos de g_bat_rx.
  * C89, sin nada de Xilinx: se prueba en el PC (sdk/test/test_bateria_pico.c).
  * ============================================================================= */

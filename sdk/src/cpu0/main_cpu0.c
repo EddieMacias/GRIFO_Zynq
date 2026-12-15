@@ -3,11 +3,11 @@
  * =============================================================================
  * IMU, GPS M9N, DGPS ZED-F9P (futuro, ID 64), encoders, radio Futaba, guiado, control,
  * PWM de motores y del servo S3102.
- * 1. Prepara la memoria compartida y su GIC (ticks/irq, UART GPS, UART IMU).
+ * 1. Prepara la memoria compartida, el reloj común y su GIC: fit_cpu0_100hz/50hz/10hz
+ *    (IDs 61-63, flanco de subida), UART GPS (64) y UART IMU (65). Ver timers_fit.h.
  * 2. Arranca a la CPU1 como en ASM_TEST1 (0x24 + reset por SLCR) y espera "listo".
- * 3. Pone en marcha ticks_grifo: 100/50/10 Hz para la CPU0 (irq) y
- *    5 Hz, 1 Hz y su propio 100 Hz para la CPU1 (irq1 → AXI INTC).
- * 4. Cada 10 ms: lee subida, control, publica el estado (semáforo 'tick') y el log.
+ * 3. Cada 10 ms (fit_cpu0_100hz): lee subida, control, publica el estado (semáforo 'tick')
+ *    y el log. A 10 Hz copia la batería. 50 Hz queda libre.
  * ============================================================================= */
 #include <stddef.h>
 #include <string.h>
@@ -17,7 +17,8 @@
 #include "xpseudo_asm.h"
 #include "grifo/mavlink.h"
 #include "amp_config.h"
-#include "ticks_grifo.h"
+#include "timers_fit.h"
+#include "reloj.h"
 #include "memoria_compartida.h"
 #include "imu_cmp10a.h"
 #include "xuartlite_l.h"
@@ -25,14 +26,14 @@
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
 static XScuGic gic;
-static volatile uint32_t g_eventos;   /* canales pendientes (bits TG_EV_*) */
+static volatile uint32_t g_eventos;   /* ritmos pendientes (bits EV_*, timers_fit.h) */
 static ImuRx g_imu_rx;                /* lector de la IMU Yahboom CMP10A (ICD 10.2) */
 
 /* ---------------- tus funciones (vacías en el ejemplo) ---------------- */
 /* IMU: la interrupción de su UART Lite pasa cada byte al lector, con el tick. */
 static void isr_imu(void *p)
 {
-    u32 t = tg_ticks();
+    u32 t = reloj_ticks();
     (void)p;
     while (XUartLite_ReadReg(IMU_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_RX_FIFO_VALID_DATA)
         imu_byte(&g_imu_rx, (uint8_t)XUartLite_ReadReg(IMU_BASE, XUL_RX_FIFO_OFFSET), t);
@@ -106,10 +107,18 @@ static void atender_subida(const McMensaje *m)
     }
 }
 
-static void isr_ticks(void *p)
+/* Un fit_timer no tiene nada que limpiar: su pulso dura 1 µs y el GIC (flanco) ya lo guardó. */
+static void isr_fit100(void *p) { (void)p; g_eventos |= EV_100HZ; }
+static void isr_fit50(void *p)  { (void)p; g_eventos |= EV_50HZ; }
+static void isr_fit10(void *p)  { (void)p; g_eventos |= EV_10HZ; }
+
+/* Prioridad (menor = más urgente, múltiplos de 8) y disparo 0x3 = flanco de subida. */
+static int conectar(u32 id, uint8_t prio, Xil_InterruptHandler f)
 {
-    (void)p;
-    g_eventos |= tg_atender(TG_CPU0);   /* limpia solo los canales de la CPU0 */
+    XScuGic_SetPriorityTriggerType(&gic, id, prio, 0x3);
+    if (XScuGic_Connect(&gic, id, f, NULL) != XST_SUCCESS) return -1;
+    XScuGic_Enable(&gic, id);
+    return 0;
 }
 
 static int iniciar_gic(void)
@@ -123,13 +132,11 @@ static int iniciar_gic(void)
     /* La CPU1 no usa el GIC (tiene su AXI INTC en Core1_nIRQ), así que no hay que
      * repartir destinos en el distribuidor. La IMU (63) ya está; el GPS (62) se conecta igual
      * cuando escribas su parser. */
-    XScuGic_SetPriorityTriggerType(&gic, IRQ_TICKS, 0xA0, 0x1);   /* nivel alto */
-    if (XScuGic_Connect(&gic, IRQ_TICKS, isr_ticks, NULL) != XST_SUCCESS) return -1;
-    XScuGic_Enable(&gic, IRQ_TICKS);
-
-    XScuGic_SetPriorityTriggerType(&gic, IRQ_IMU, 0x98, 0x1);     /* IMU: más prioridad que ticks */
-    if (XScuGic_Connect(&gic, IRQ_IMU, isr_imu, NULL) != XST_SUCCESS) return -1;
-    XScuGic_Enable(&gic, IRQ_IMU);
+    if (conectar(IRQ_IMU,    0x98, isr_imu)    != 0) return -1;   /* UART: antes que los ritmos */
+    if (conectar(IRQ_FIT100, 0xA0, isr_fit100) != 0) return -1;
+    if (conectar(IRQ_FIT50,  0xA8, isr_fit50)  != 0) return -1;
+    if (conectar(IRQ_FIT10,  0xA8, isr_fit10)  != 0) return -1;
+    /* GPS (IRQ_GPS) y F9P (IRQ_DGPS): igual, con 0x98, cuando escribas su parser. */
 
     Xil_ExceptionInit();
     Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,
@@ -144,6 +151,7 @@ int main(void)
     McMensaje m;
 
     mc_preparar_ocm();
+    reloj_iniciar();
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
@@ -154,7 +162,6 @@ int main(void)
     if (mc_esperar_cpu1(100000000u) != 0) {
         /* la CPU1 no arrancó: seguimos sin comunicaciones (HOLD por failsafe de enlace) */
     }
-    if (tg_iniciar() != 0) return -2;
 
     for (;;) {
         Xil_ExceptionDisable();
@@ -164,8 +171,8 @@ int main(void)
         Xil_ExceptionEnable();
         if (ev == 0) continue;
 
-        if (ev & TG_EV_100HZ) {
-            g_ugv.estado.tick = tg_ticks();
+        if (ev & EV_100HZ) {
+            g_ugv.estado.tick = reloj_ticks();
             while (mc_cmd_sacar(&m)) atender_subida(&m);
 
             /* Failsafe de enlace: sin HEARTBEAT de GRIFO en 2 s → HOLD (en AUTO o TUNING). */
@@ -179,7 +186,8 @@ int main(void)
             mc_log_poner(&g_ugv);
             mc_avisar_tick(g_ugv.estado.tick);   /* semáforo: la CPU1 verá estado nuevo */
         }
-        if (ev & TG_EV_10HZ) leer_bateria();
+        if (ev & EV_10HZ) leer_bateria();
+        /* EV_50HZ: libre (p. ej. ajuste en mesa). */
 
     }
 }

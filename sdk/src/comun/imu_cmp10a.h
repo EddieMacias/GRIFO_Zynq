@@ -12,7 +12,7 @@
  *
  * Uso (CPU0):
  *   - en la interrupción de la UART Lite de la IMU: por cada byte,
- *         imu_byte(&g_imu_rx, byte, tg_ticks());
+ *         imu_byte(&g_imu_rx, byte, reloj_ticks());
  *     (o guarda los bytes en un anillo y llama imu_byte() desde el bucle);
  *   - en el bucle de 100 Hz: if (g_imu_rx.nueva) { copiar a g_ugv.imu; g_imu_rx.nueva = 0; }
  *
@@ -66,7 +66,7 @@ typedef struct {
 
 void imu_iniciar(ImuRx *r);
 
-/* Pasa un byte recibido. 'tick' = tg_ticks() al recibirlo.
+/* Pasa un byte recibido. 'tick' = reloj_ticks() al recibirlo.
  * Devuelve 1 si con este byte se completó una medida (r->nueva queda a 1). */
 int  imu_byte(ImuRx *r, uint8_t b, uint32_t tick);
 

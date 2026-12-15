@@ -10,11 +10,13 @@ se hacen igual que allí.
 
 | Núcleo | Programa | Hace | Interrupciones |
 |---|---|---|---|
-| **CPU0 (ARM0)** | `cpu0/main_cpu0.c` | **IMU, GPS M9N, DGPS ZED-F9P (futuro), encoders, radio Futaba**, fusión, FSM de modo, **guiado y control**, **PWM de motores y del servo S3102**. Arranca a la CPU1 | **GIC**: `ticks_grifo/irq` (100/50/10 Hz), UART GPS, UART IMU, UART F9P (futuro) |
-| **CPU1 (ARM1)** | `cpu1/main_cpu1.c` | **MAVLink por el XBee**, RPi4 (y el lidar en el futuro), **log en la SD** y **lectura de la batería** (Pico + INA226) | **AXI INTC → `Core1_nIRQ`**: `ticks_grifo/irq1` (5 Hz, 1 Hz y su 100 Hz), UART XBee, UART RPi4, UART BAT |
+| **CPU0 (ARM0)** | `cpu0/main_cpu0.c` | **IMU, GPS M9N, DGPS ZED-F9P (futuro), encoders, radio Futaba**, fusión, FSM de modo, **guiado y control**, **PWM de motores y del servo S3102**. Arranca a la CPU1 | **GIC**: `fit_cpu0_100hz`, `_50hz`, `_10hz` (IDs 61–63), UART GPS (64), UART IMU (65), UART F9P (66, futuro) |
+| **CPU1 (ARM1)** | `cpu1/main_cpu1.c` | **MAVLink por el XBee**, RPi4 (y el lidar en el futuro), **log en la SD** y **lectura de la batería** (Pico + INA226) | **AXI INTC → `Core1_nIRQ`**: `fit_cpu1_100hz`, `_5hz`, `_1hz` (bits 0–2), UART XBee (3), UART RPi4 (4), UART BAT (5) |
 
-Los dos ritmos salen del **mismo contador** de `ticks_grifo`, así que las dos CPU van sincronizadas
-sin interrupciones entre ellas.
+Cada CPU tiene **sus propios timers**: IP `fit_timer` de Xilinx en la PL, uno por ritmo, como en
+ASM_TEST1 (parámetros en `hdl/LEEME.md` y `comun/timers_fit.h`). Los seis usan FCLK_CLK1 = 1 MHz y el
+mismo reset, así que las dos CPU van en fase sin interrupciones entre ellas. La **hora** común
+(`reloj_ticks()`, ticks de 10 ms) es el Global Timer del PS (`comun/reloj.h`).
 
 ## Cómo se hablan (`comun/memoria_compartida.h`)
 
@@ -28,7 +30,7 @@ sin interrupciones entre ellas.
 | **Subida** (PARAM_SET, misión, comandos) | CPU1 | CPU0 | Cola: la CPU1 mete el mensaje MAVLink ya validado; la CPU0 lo aplica |
 | **Ecos** (PARAM_VALUE, COMMAND_ACK…) | CPU0 | CPU1 | Cola: la CPU0 prepara el mensaje; la CPU1 le pone cabecera y CRC y lo envía |
 | **Batería** (`Bateria`) | CPU1 | CPU0 | La CPU1 lee la trama `$BAT` y la publica con contador de secuencia; la CPU0 la copia a 10 Hz para sus failsafes (aviso, volver a Home, HOLD) y el System Health |
-| **HEARTBEAT de GRIFO** (`hb_gcs_tick`) | CPU1 | CPU0 | La CPU1 apunta `TICKS` al recibirlo. La CPU0 pasa a HOLD si pasan 2 s (en AUTO o TUNING) |
+| **HEARTBEAT de GRIFO** (`hb_gcs_tick`) | CPU1 | CPU0 | La CPU1 apunta `reloj_ticks()` al recibirlo. La CPU0 pasa a HOLD si pasan 2 s (en AUTO o TUNING) |
 
 Mapa de memoria:
 
@@ -64,10 +66,14 @@ Mapa de memoria:
 
 ## En Vivado (como el block design de ASM_TEST1)
 
-- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0`: `ticks_grifo/irq` [0], UART GPS [1], UART IMU [2] → IDs 61, 62, 63; UART F9P [3] → ID 64 cuando lo compres.
+- **Timers:** FCLK_CLK1 = 1 MHz y seis `fit_timer` (tabla en `hdl/LEEME.md`).
+- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0` (6 entradas): `fit_cpu0_100hz` [0], `fit_cpu0_50hz` [1],
+  `fit_cpu0_10hz` [2], UART GPS [3], UART IMU [4] → IDs 61–65; UART F9P [5] → ID 66 cuando lo compres.
+  Todas de flanco de subida (`0x3` en `XScuGic_SetPriorityTriggerType`).
 - **CPU1:** añade un **AXI Interrupt Controller** (`axi_intc_0`). Su salida `irq` → **`Core1_nIRQ`**
   del PS (*PL-PS Interrupt Ports → Core1_nIRQ*). Sus entradas por `xlconcat_1`:
-  `ticks_grifo/irq1` [0], UART XBee [1], UART RPi4 [2], UART BAT (Pico) [3]. Las cuatro de nivel alto.
+  `fit_cpu1_100hz` [0], `fit_cpu1_5hz` [1], `fit_cpu1_1hz` [2], UART XBee [3], UART RPi4 [4], UART BAT (Pico) [5].
+  *Number of Interrupt Inputs* = 6 y el tipo de cada entrada en **Auto** (todas son de flanco de subida).
 - La SD (SD0 del PS) la usa solo la CPU1: activa **xilffs** en el BSP de la CPU1.
 - Nombra las UART `axi_uartlite_gps`, `axi_uartlite_imu`, `axi_uartlite_bat`, `axi_uartlite_xbee`, `axi_uartlite_rpi`
   y ponlas a **115200** (ver `constraints/LEEME.md`).

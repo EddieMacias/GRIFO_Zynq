@@ -3,7 +3,8 @@
  * =============================================================================
  * Esquema de tu prueba ASM_TEST1 (probado en la Zybo): la CPU1 NO usa el GIC.
  * Sus interrupciones llegan por un AXI INTC conectado a Core1_nIRQ:
- *   bit 0 ticks_grifo/irq1 (5 Hz, 1 Hz y su propio 100 Hz) · bit 1 XBee · bit 2 RPi4 · bit 3 batería.
+ *   bit 0 fit_cpu1_100hz · bit 1 fit_cpu1_5hz · bit 2 fit_cpu1_1hz ·
+ *   bit 3 XBee · bit 4 RPi4 · bit 5 batería (ver timers_fit.h y amp_config.h).
  * BSP: standalone_v4_91 de sdk_repo (el mismo de ASM_TEST1), ver LEEME_AMP.md.
  *
  * Duerme (WFI) hasta una interrupción del INTC. Entonces:
@@ -22,11 +23,12 @@
 #include "grifo/mavlink.h"
 #include "amp_config.h"
 #include "memoria_compartida.h"
-#include "ticks_grifo.h"
+#include "timers_fit.h"
+#include "reloj.h"
 #include "bateria_pico.h"
 
 static XIntc intc;
-static volatile uint32_t g_ev;      /* canales de ticks_grifo pendientes (TG_CPU1) */
+static volatile uint32_t g_ev;        /* ritmos pendientes (bits EV_*, timers_fit.h) */
 static EstadoUgv ugv;                 /* copia local del estado publicado por la CPU0 */
 static Enlace enlace;                 /* estadísticas del XBee (las lleva la CPU1) */
 static BatRx g_bat_rx;                /* lector de la trama $BAT de la Pico (ICD 10.7) */
@@ -53,7 +55,7 @@ static void isr_xbee(void *p)
 /* Batería: la interrupción de su UART Lite pasa cada byte al lector de $BAT. */
 static void isr_bat(void *p)
 {
-    u32 t = tg_ticks();
+    u32 t = reloj_ticks();
     (void)p;
     while (XUartLite_ReadReg(BAT_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_RX_FIFO_VALID_DATA)
         bat_byte(&g_bat_rx, (uint8_t)XUartLite_ReadReg(BAT_BASE, XUL_RX_FIFO_OFFSET), t);
@@ -86,11 +88,10 @@ static void atender_bateria(uint32_t tick)
     }
 }
 
-static void isr_ticks1(void *p)
-{
-    (void)p;
-    g_ev |= tg_atender(TG_CPU1);      /* limpia solo los canales de la CPU1 */
-}
+/* El XIntc_InterruptHandler ya reconoce (ack) la entrada; aquí solo se anota el ritmo. */
+static void isr_fit100(void *p) { (void)p; g_ev |= EV_100HZ; }
+static void isr_fit5(void *p)   { (void)p; g_ev |= EV_5HZ; }
+static void isr_fit1(void *p)   { (void)p; g_ev |= EV_1HZ; }
 
 /* ---------------- envío ---------------- */
 static void enviar(const mavlink_message_t *msg)
@@ -149,7 +150,7 @@ static void procesar(const mavlink_message_t *msg)
 
     if (msg->msgid == MAVLINK_MSG_ID_HEARTBEAT) {
         if (mavlink_msg_heartbeat_get_type(msg) == MAV_TYPE_GCS) {
-            MC->hb_gcs_tick = tg_ticks();           /* failsafe de enlace de la CPU0 */
+            MC->hb_gcs_tick = reloj_ticks();           /* failsafe de enlace de la CPU0 */
             enlace.ultimo_heartbeat_gcs_tick = MC->hb_gcs_tick;
         }
         return;
@@ -167,16 +168,20 @@ static void log_sd_escribir(const EstadoUgv *e) { (void)e; /* TODO: xilffs (FatF
 static int iniciar_intc(void)
 {
     if (XIntc_Initialize(&intc, INTC1_ID) != XST_SUCCESS) return -1;
-    if (XIntc_Connect(&intc, INTC_TICKS, (XInterruptHandler)isr_ticks1, NULL) != XST_SUCCESS) return -1;
-    if (XIntc_Connect(&intc, INTC_XBEE,  (XInterruptHandler)isr_xbee,   NULL) != XST_SUCCESS) return -1;
-    if (XIntc_Connect(&intc, INTC_BAT,   (XInterruptHandler)isr_bat,    NULL) != XST_SUCCESS) return -1;
+    if (XIntc_Connect(&intc, INTC_FIT100, (XInterruptHandler)isr_fit100, NULL) != XST_SUCCESS) return -1;
+    if (XIntc_Connect(&intc, INTC_FIT5,   (XInterruptHandler)isr_fit5,   NULL) != XST_SUCCESS) return -1;
+    if (XIntc_Connect(&intc, INTC_FIT1,   (XInterruptHandler)isr_fit1,   NULL) != XST_SUCCESS) return -1;
+    if (XIntc_Connect(&intc, INTC_XBEE,   (XInterruptHandler)isr_xbee,   NULL) != XST_SUCCESS) return -1;
+    if (XIntc_Connect(&intc, INTC_BAT,    (XInterruptHandler)isr_bat,    NULL) != XST_SUCCESS) return -1;
     /* INTC_RPI: conéctalo igual cuando escribas el receptor de la RPi4. */
     if (XIntc_Start(&intc, XIN_REAL_MODE) != XST_SUCCESS) return -1;
 
     Xil_ExceptionInit();
     Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,
                                  (Xil_ExceptionHandler)XIntc_InterruptHandler, &intc);
-    XIntc_Enable(&intc, INTC_TICKS);
+    XIntc_Enable(&intc, INTC_FIT100);
+    XIntc_Enable(&intc, INTC_FIT5);
+    XIntc_Enable(&intc, INTC_FIT1);
     XIntc_Enable(&intc, INTC_XBEE);
     XIntc_Enable(&intc, INTC_BAT);
     Xil_ExceptionEnable();
@@ -201,7 +206,7 @@ int main(void)
     XUartLite_WriteReg(BAT_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(BAT_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
     if (iniciar_intc() != 0) return -2;
-    MC->cpu1_listo = 1;                 /* la CPU0 pone en marcha ticks_grifo después de esto */
+    MC->cpu1_listo = 1;                 /* los FIT ya corren desde el reset: solo avisamos */
 
     for (;;) {
         while (rx_cola != rx_cabeza) {                       /* 1. bytes recibidos */
@@ -217,8 +222,8 @@ int main(void)
         Xil_ExceptionEnable();
         if (ev == 0) continue;
 
-        if (ev & TG_EV_CPU1) {                               /* 2. 100 Hz de la CPU1 */
-            t = tg_ticks();
+        if (ev & EV_100HZ) {                                 /* 2. 100 Hz de la CPU1 */
+            t = reloj_ticks();
             if (t_ant != 0u && t - t_ant > 1u) MC->cpu1_atrasos += t - t_ant - 1u;
             t_ant = t;
             if (mc_hay_estado_nuevo(&visto_tick)) mc_leer_estado(&ugv);   /* semáforo */
@@ -226,7 +231,7 @@ int main(void)
             while (mc_log_sacar(&foto)) log_sd_escribir(&foto);            /* log */
             atender_bateria(t);                                            /* Pico + INA226 */
         }
-        if (ev & TG_EV_5HZ) enviar_5hz();                    /* 3. telemetría */
-        if (ev & TG_EV_1HZ) enviar_1hz();
+        if (ev & EV_5HZ) enviar_5hz();                       /* 3. telemetría */
+        if (ev & EV_1HZ) enviar_1hz();
     }
 }
