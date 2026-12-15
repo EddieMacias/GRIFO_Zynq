@@ -132,7 +132,7 @@ td:first-child{font-weight:800;color:var(--red);width:2.5em}
 <li>FSM de modo<small>CH5 y CH6 con histéresis (capa 3); los comandos de GRIFO se atienden en el paso 2</small></li>
 <li>Failsafes<small>enlace y radio → HOLD + evento</small></li>
 <li class="tun">Prueba<small>watchdog y fin de la prueba</small></li>
-<li class="tun">Guiado o consigna<small>en TUNING manda GRIFO; si no, el guiado</small></li>
+<li class="tun">Guiado o consigna<small>en TUNING manda GRIFO; si no, el guiado: persecución pura por waypoints, RTL o radio</small></li>
 <li>Control<small>PID de ruedas y dirección</small></li>
 <li>PWM<small>MDD10A y servo S3102; en HOLD, 0 y centro</small></li>
 <li class="tun">TUNING_STATUS<small>rellena <code>g_ugv.sint</code></small></li>
@@ -205,10 +205,10 @@ const T=[
 ['2','HOLD → MANUAL','CH5 abajo (< 1200 µs; sale por encima de 1250 µs).','hecho'],
 ['3','MANUAL → HOLD','CH5 al centro, o failsafe de radio: sin radio durante FSRC (1 s). Evento E6.','hecho'],
 ['4','HOLD → AUTO','Al subir CH5, o comando de GRIFO (DO_SET_MODE o MISSION_START) con CH5 arriba. Exige enlace, armado, ganancias bloqueadas y misión cargada. Si no se puede: E18 con el motivo.','hecho'],
-['5','AUTO → HOLD','CH5 al centro, HOLD de GRIFO, failsafe de enlace (FSDATALINK, 2 s; E5), misión completa (E10) o batería en protección (E7).','hecho · faltan E10 y E7'],
+['5','AUTO → HOLD','CH5 al centro, HOLD de GRIFO, failsafe de enlace (FSDATALINK, 2 s; E5), misión completa (E10) o batería en protección (E7).','hecho · falta batería (E7)'],
 ['6','AUTO → RTL','Comando RTL de GRIFO, o batería crítica (E7).','RTL hecho · falta batería'],
 ['7','HOLD → RTL','Comando RTL de GRIFO con CH5 arriba, armado y Home cargado.','hecho'],
-['8','RTL → HOLD','HOLD de GRIFO, CH5 al centro, failsafe de enlace o llegada a Home.','hecho · falta llegada a Home'],
+['8','RTL → HOLD','HOLD de GRIFO, CH5 al centro, failsafe de enlace o llegada a Home (E19). En AUTO o RTL, 1 s sin posición GPS también para (E20).','hecho'],
 ['9','HOLD → TUNING','DO_SET_MODE TUNING con CH5 arriba, enlace, armado, radio presente y ganancias desbloqueadas.','hecho'],
 ['10','TUNING → HOLD','PARADA o HOLD de GRIFO, CH5 al centro, watchdog (3 periodos sin consigna, E16) o failsafe de enlace (E5) o de radio (E6).','hecho'],
 ['11','AUTO, RTL o TUNING → MANUAL','CH5 abajo: el piloto toma el control en cualquier momento y GRIFO ya no puede cambiar el modo. En TUNING la prueba termina con STOPPED_RC.','hecho']];

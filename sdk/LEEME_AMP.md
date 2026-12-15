@@ -93,7 +93,10 @@ las referencias, watchdog de 3 periodos, fin con el lazo 255), consignas rechaza
 con histéresis, comandos de modo y armado de GRIFO con `COMMAND_ACK`, y el evento 18 con el motivo del rechazo.
 **Misión** (`cpu0/mision_cpu0.c`, probada con `sdk/test/test_mision_cpu0.c`): subida todo o nada con
 reintentos, relectura, borrado y rechazos (ICD 4.2).
+**Guiado** (`cpu0/guiado_cpu0.c`, probado en lazo cerrado con `sdk/test/test_guiado_cpu0.c`): persecución
+pura por waypoints, RTL a Home, MANUAL desde la radio, rampa y diferencial. Usa `math.h`: en el SDK,
+*C/C++ Build Settings → ARM gcc linker → Libraries* añade `m`.
 
 Falta: el resto de mensajes de telemetría (ICD 2b), configs (UGV_CONFIG_*) y bloqueo de ganancias
-en la CPU0, el guiado, los umbrales de batería (evento 7), el fin de misión (evento 10),
+en la CPU0, el parser del GPS y la fusión del rumbo, los umbrales de batería (evento 7),
 y la UART de la RPi4 en la CPU1.

@@ -26,6 +26,7 @@
 #include "eventos_cpu0.h"
 #include "modos_cpu0.h"
 #include "mision_cpu0.h"
+#include "guiado_cpu0.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
@@ -36,6 +37,7 @@ static Failsafes g_fs;                /* failsafes de enlace y radio (eventos_cp
 static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 4.10) */
 static FsmModo g_fsm;                 /* interruptor CH5 y comandos de GRIFO (modos_cpu0.c) */
 static CargaMision g_carga;           /* subida y relectura de la misión (mision_cpu0.c) */
+static Guia g_guia;                   /* guiado por waypoints, RTL y manual (guiado_cpu0.c) */
 
 /* ---------------- tus funciones (vacías en el ejemplo) ---------------- */
 /* IMU: la interrupción de su UART Lite pasa cada byte al lector, con el tick. */
@@ -126,10 +128,6 @@ static void leer_sensores(void)
     /* TODO: GPS (NMEA) */
 }
 static void fusion_rumbo(void)   { }
-/* Guiado: al alcanzar el último waypoint, avisar al log:
- *   ev_enviar(EVT_MISION_COMPLETA, SEV_INFO, "Mision completa");
- * (los "WPn alcanzado" los graba la CPU1 sola al ver cambiar guiado.wp_actual). */
-static void guiado(void)         { g_ugv.guiado.fuente_ref = g_ugv.estado.modo == 1u ? 0u : (g_ugv.estado.modo == 0u ? 2u : 1u); }
 static void control(void)        { }
 /* Motores (tus PWM_2KHZ_PULSE + pines F/R) y servo (tu STD_SERVO). En HOLD todo a 0 / centro. */
 static void escribir_pwm(void)
@@ -270,6 +268,7 @@ int main(void)
     prueba_iniciar(&g_prueba);
     fsm_iniciar(&g_fsm);
     mision_iniciar(&g_carga);
+    guia_iniciar(&g_guia);
     g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
@@ -297,7 +296,8 @@ int main(void)
             fsm_modo_tick(&g_fsm, &g_ugv, g_fs.enlace);              /* interruptor CH5 → modo */
             failsafes_vigilar(&g_fs, &g_ugv, MC->hb_gcs_tick);   /* enlace y radio → HOLD + evento */
             prueba_vigilar(&g_prueba, &g_ugv, g_ugv.estado.tick); /* watchdog y fin de prueba */
-            if (!prueba_aplicar(&g_prueba, &g_ugv)) guiado();      /* en TUNING manda la consigna */
+            if (!prueba_aplicar(&g_prueba, &g_ugv))                 /* en TUNING manda la consigna */
+                guia_tick(&g_guia, &g_ugv, g_ugv.estado.tick);       /* si no, el guiado */
             control(); escribir_pwm();
             prueba_estado(&g_prueba, &g_ugv);                     /* para GRIFO_TUNING_STATUS */
 
