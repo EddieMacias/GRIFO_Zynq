@@ -57,7 +57,7 @@ ol.loop b{font-weight:600}
       <p class="lead">La PL lee los sensores y genera las señales; en el PS, la CPU0 controla y guía a 100 Hz y la CPU1 habla MAVLink con GRIFO, unidas por una memoria compartida en la OCM. Es una propuesta para tu block design de Vivado 2014.4, con el código del PS en el Xilinx SDK.</p>
     </div>
     <div class="figs">
-      <div class="fg"><b>5</b><span>AXI UART Lite (1 futura)</span></div>
+      <div class="fg"><b>6</b><span>AXI UART Lite (1 futura)</span></div>
       <div class="fg"><b>5 ritmos</b><span>100, 50, 10, 5 y 1 Hz por interrupción</span></div>
       <div class="fg"><b>1</b><span>bus AXI-Lite (GP0)</span></div>
     </div>
@@ -111,10 +111,10 @@ const E=[ // externo, detalle, bloque PL, detalle PL, tipo: i entrada, o salida,
  ['Futaba R7008SB','PWM CH1 · CH3 · CH5 · CH6','lector_rc','ancho en µs · failsafe','i'],
  ['Encoder R','Hall A/B · 3,3 V','encoder_cuadratura R','×4 · 32 bits · latch','i'],
  ['Encoder L','Hall A/B · 3,3 V','encoder_cuadratura L','×4 · 32 bits · latch','i'],
- ['INA226','I²C · voltaje y corriente','EMIO · I²C0 del PS','paso directo, sin AXI','e'],
+ ['Pico + INA226','UART 115200 · $BAT 10 Hz','AXI UART Lite · BAT','IRQ_F2P[3] → ID 64 (CPU0)','i'],
  ['MDD10A (2 canales)','PWM + DIR · 20 kHz','pwm_motores','±100 % con signo','o'],
  ['Servo S3102','50 Hz · 1000–2000 µs','pwm_servo','registro en µs','o']];
-const P=[['Leer sensores','NMEA, IMU 0x55, encoders, RC, I²C'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD','100 Hz, con tick']];
+const P=[['Leer sensores','NMEA, IMU, encoders, RC, $BAT'],['Fusión de rumbo','giróscopo + rumbo del GPS'],['FSM de modo','MANUAL / HOLD / AUTO, failsafes'],['Guiado','waypoint, ψ_ref, v_ref'],['Control','diferencial + PID ruedas y rumbo'],['Actuadores','PWM de motores y servo'],['MAVLink','TX 5 Hz y 1 Hz · RX con eco'],['Log SD','100 Hz, con tick']];
 const X={ex:16,ew:184,pl:236,plw:440,a:256,aw:200,bus:478,b:500,bw:160,ps:700,psw:380,p:712,pw:214,z:938,zw:128,r:1104,rw:120};
 const ry=i=>56+i*62, rh=46, py=i=>56+i*84, ph=56;
 const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -144,7 +144,7 @@ E.forEach(([t,u,b,bu,k],i)=>{
  else h+=ln([[X.a+X.aw,cy],[X.bus,cy]],f?'var(--mut)':'var(--acc)',{w:2,d:f});
 });
 // columna B
-h+=box(X.b,62,X.bw,46,'xlconcat_0 → GIC','irq · GPS · IMU',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
+h+=box(X.b,62,X.bw,46,'xlconcat_0 → GIC','irq · GPS · IMU · BAT',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
 h+=box(X.b,300,X.bw,46,'axi_intc_0','irq1 · XBee · RPi4',{s:'color-mix(in srgb,var(--info) 55%,var(--bd))'});
 h+=ln([[X.b+X.bw-24,198],[X.b+X.bw-24,298]],'var(--info)',{d:1,e:'i'});
 h+=`<text x="${X.b+X.bw-20}" y="250" font-size="11.5" fill="var(--info)">irq1</text>`;
@@ -172,14 +172,13 @@ h+=ln([[X.z+X.zw,672],[X.r-2,672]],'var(--ln)',{e:'a'});
 h+=`<text x="${X.r}" y="96" font-size="12.5" fill="var(--mut)">PS → PL:</text><text x="${X.r}" y="114" font-size="12.5" fill="var(--mut)">escribe PWM,</text><text x="${X.r}" y="132" font-size="12.5" fill="var(--mut)">lee cuentas,</text><text x="${X.r}" y="150" font-size="12.5" fill="var(--mut)">canales y UART</text><text x="${X.r}" y="168" font-size="12.5" fill="var(--mut)">por GP0.</text>`;
 s.innerHTML=h;
 
-const T=[['AXI UART Lite ×4 (+1)','GPS, IMU, XBee, RPi4 (F9P futuro)','Velocidad fija (115200) elegida en Vivado; FIFO de 16 B; interrupción al llegar datos','Driver de Xilinx <code>XUartLite</code>'],
+const T=[['AXI UART Lite ×5 (+1)','GPS, IMU, XBee, RPi4, batería (F9P futuro)','Velocidad fija (115200) elegida en Vivado; FIFO de 16 B; interrupción al llegar datos','Driver de Xilinx <code>XUartLite</code>'],
 ['axi_intc_0 (AXI Interrupt Controller)','Xilinx, gratis','Recoge las interrupciones de la CPU1 (irq1 de ticks_grifo, UART XBee, UART RPi4) y las lleva a Core1_nIRQ. Es como lo hiciste en ASM_TEST1','Driver de Xilinx <code>XIntc</code> (modo real)'],
 ['lector_rc','R7008SB: CH1, CH3, CH5, CH6','Mide el ancho de cada pulso; marca radio perdida si CH3 &lt; 1000 µs o sin pulsos','<code>CH1..CH6</code> (µs), <code>VALIDO</code>'],
 ['encoder_cuadratura ×2','Hall A/B de cada motor','Sincroniza A y B, cuenta ×4 y copia la cuenta en cada tick','<code>CUENTA</code>, <code>CUENTA_LATCH</code>, <code>ERRORES</code>'],
 ['ticks_grifo','Interna (hdl/ticks_grifo.vhd)','Base de tiempo del ICD y 8 canales con periodo y fase programables. Dos salidas: <code>irq</code> (CPU0: 100, 50, 10 Hz) e <code>irq1</code> (CPU1: 5 Hz, 1 Hz y 100 Hz propio)','<code>TICKS</code>, <code>SUBTICKS</code>, <code>PENDING</code>, <code>IRQ_EN</code> (CPU0), <code>IRQ_EN1</code> (CPU1), <code>CANAL0..7</code>'],
 ['pwm_motores','MDD10A: PWM + DIR ×2','PWM de 20 kHz con signo; el signo pone DIR','<code>DUTY_R</code>, <code>DUTY_L</code> (±1000 = ±100 %)'],
-['pwm_servo','Servo S3102','Pulso de 50 Hz','<code>PULSO_US</code> (1000–2000)'],
-['EMIO · I²C0','INA226','El I²C duro del PS sacado a un Pmod; no usa AXI','Driver <code>XIicPs</code>']];
+['pwm_servo','Servo S3102','Pulso de 50 Hz','<code>PULSO_US</code> (1000–2000)']];
 document.getElementById('tb').innerHTML=T.map(r=>`<tr>${r.map((c,i)=>`<td data-l="${['Bloque','Conecta con','Qué hace','Registros'][i]}">${i==0?'<b>'+c+'</b>':c}</td>`).join('')}</tr>`).join('');
 document.getElementById('lp').innerHTML=P.map(([t,u])=>`<li><span><b>${esc(t)}:</b> ${esc(u)}</span></li>`).join('');
 }

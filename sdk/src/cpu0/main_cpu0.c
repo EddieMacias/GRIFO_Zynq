@@ -18,6 +18,7 @@
 #include "ticks_grifo.h"
 #include "memoria_compartida.h"
 #include "imu_cmp10a.h"
+#include "bateria_pico.h"
 #include "xuartlite_l.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
@@ -25,6 +26,7 @@ EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 static XScuGic gic;
 static volatile uint32_t g_eventos;   /* canales pendientes (bits TG_EV_*) */
 static ImuRx g_imu_rx;                /* lector de la IMU Yahboom CMP10A (ICD 10.2) */
+static BatRx g_bat_rx;                /* lector de la trama $BAT de la Pico (ICD 10.7) */
 
 /* ---------------- tus funciones (vacías en el ejemplo) ---------------- */
 /* IMU: la interrupción de su UART Lite pasa cada byte al lector, con el tick. */
@@ -58,7 +60,37 @@ static void fsm_modo(void)       { }
 static void guiado(void)         { }
 static void control(void)        { }
 static void escribir_pwm(void)   { }
-static void leer_bateria(void)   { }
+/* Batería: la interrupción de su UART Lite pasa cada byte al lector de $BAT. */
+static void isr_bat(void *p)
+{
+    u32 t = tg_ticks();
+    (void)p;
+    while (XUartLite_ReadReg(BAT_BASE, XUL_STATUS_REG_OFFSET) & XUL_SR_RX_FIFO_VALID_DATA)
+        bat_byte(&g_bat_rx, (uint8_t)XUartLite_ReadReg(BAT_BASE, XUL_RX_FIFO_OFFSET), t);
+}
+
+/* 10 Hz: última medida de la Pico y vigilancia de su timeout (1 s). */
+static void leer_bateria(void)
+{
+    Bateria *b = &g_ugv.bateria;
+
+    if (g_bat_rx.nueva) {
+        Xil_ExceptionDisable();
+        b->v_mv          = (uint16_t)g_bat_rx.mv;
+        b->i_ca          = (int16_t)(g_bat_rx.ma / 10);
+        b->consumido_mah = (float)g_bat_rx.mah_total;
+        b->pico_seq      = g_bat_rx.seq;
+        b->pico_estado   = g_bat_rx.estado;
+        b->tick_ultima   = g_bat_rx.tick;
+        b->tramas_ok     = g_bat_rx.tramas_ok;
+        b->tramas_err    = g_bat_rx.tramas_err;
+        g_bat_rx.nueva = 0;
+        Xil_ExceptionEnable();
+    }
+    b->sin_medida = (uint8_t)(g_ugv.estado.tick - b->tick_ultima > 100u || b->tick_ultima == 0u);
+    if (b->sin_medida) { b->i_ca = -1; b->restante_pct = -1; }
+    /* TODO: filtro de 2 s, CELDAS, umbrales por celda (aviso/crítica/protección), restante_pct */
+}
 
 /* Mensajes de subida que llegan de la CPU1: aquí se aplican y se contesta el eco. */
 static void atender_subida(const McMensaje *m)
@@ -116,6 +148,10 @@ static int iniciar_gic(void)
     if (XScuGic_Connect(&gic, IRQ_IMU, isr_imu, NULL) != XST_SUCCESS) return -1;
     XScuGic_Enable(&gic, IRQ_IMU);
 
+    XScuGic_SetPriorityTriggerType(&gic, IRQ_BAT, 0xA8, 0x1);     /* batería: la menos urgente */
+    if (XScuGic_Connect(&gic, IRQ_BAT, isr_bat, NULL) != XST_SUCCESS) return -1;
+    XScuGic_Enable(&gic, IRQ_BAT);
+
     Xil_ExceptionInit();
     Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,
                                  (Xil_ExceptionHandler)XScuGic_InterruptHandler, &gic);
@@ -131,6 +167,9 @@ int main(void)
     mc_preparar_ocm();
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
+    bat_iniciar(&g_bat_rx);
+    XUartLite_WriteReg(BAT_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
+    XUartLite_WriteReg(BAT_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
     if (iniciar_gic() != 0) return -1;          /* antes de despertar a la CPU1 */

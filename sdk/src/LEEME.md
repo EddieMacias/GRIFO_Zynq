@@ -12,6 +12,7 @@ Archivos que irás añadiendo:
 
 - `parser_gps.c`: NMEA del M9N (UART, 115200).
 - `comun/imu_cmp10a.c`: tramas 0x55 de la IMU Yahboom CMP10A (ICD 10.2). Ya hecho y probado en el PC.
+- `comun/bateria_pico.c`: trama `$BAT` de la Pico con el INA226 (ICD 10.7). Probado en el PC (`sdk/test/test_bateria_pico.c`).
 - `fsm_modo.c`: MANUAL / HOLD / AUTO según CH5.
 - `mavlink_enlace.c`: envío y recepción de MAVLink por el XBee.
 

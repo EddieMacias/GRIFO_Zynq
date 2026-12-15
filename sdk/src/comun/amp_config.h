@@ -11,6 +11,7 @@
  *   In0 ticks_grifo/irq      → 61
  *   In1 UART Lite GPS        → 62
  *   In2 UART Lite IMU        → 63
+ *   In3 UART Lite BAT (Pico) → 64   (trama $BAT, ICD 10.7)
  *
  * CPU1 · AXI INTC (axi_intc_0) cuya salida irq va a Core1_nIRQ del PS
  * (Zynq → Interrupts → PL-PS Interrupt Ports → Core1_nIRQ). Entradas por xlconcat_1:
@@ -25,6 +26,7 @@
 #define IRQ_TICKS   61u
 #define IRQ_GPS     62u
 #define IRQ_IMU     63u
+#define IRQ_BAT     64u
 
 /* Entradas del AXI INTC de la CPU1 */
 #define INTC_TICKS  0u
@@ -40,6 +42,14 @@
 #    define IMU_BASE XPAR_AXI_UARTLITE_IMU_BASEADDR
 #  else
 #    define IMU_BASE 0x42C10000u    /* cópiala del Address Editor si cambia */
+#  endif
+#endif
+
+#ifndef BAT_BASE
+#  ifdef XPAR_AXI_UARTLITE_BAT_BASEADDR
+#    define BAT_BASE XPAR_AXI_UARTLITE_BAT_BASEADDR
+#  else
+#    define BAT_BASE 0x42C40000u    /* cópiala del Address Editor si cambia */
 #  endif
 #endif
 

@@ -61,7 +61,7 @@ Mapa de memoria:
 
 ## En Vivado (como el block design de ASM_TEST1)
 
-- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0`: `ticks_grifo/irq` [0], UART GPS [1], UART IMU [2]
+- **CPU0:** *Fabric Interrupts → IRQ_F2P* ← `xlconcat_0`: `ticks_grifo/irq` [0], UART GPS [1], UART IMU [2], UART BAT (Pico) [3] → IDs 61–64
   (IDs 61, 62, 63).
 - **CPU1:** añade un **AXI Interrupt Controller** (`axi_intc_0`). Su salida `irq` → **`Core1_nIRQ`**
   del PS (*PL-PS Interrupt Ports → Core1_nIRQ*). Sus entradas por `xlconcat_1`:
