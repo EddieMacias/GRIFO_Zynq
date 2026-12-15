@@ -29,6 +29,9 @@
 #define SEV_AVISO    4u
 #define SEV_INFO     6u
 
+/* Pone un mensaje ya armado en la cola de respuestas: la CPU1 lo envía a GRIFO (y lo graba si toca). */
+void ev_responder(const mavlink_message_t *msg);
+
 /* Envía "E<código> <texto>" (texto ASCII, sin comas ni '*', hasta 40 caracteres). */
 void ev_enviar(uint8_t codigo, uint8_t severidad, const char *texto);
 

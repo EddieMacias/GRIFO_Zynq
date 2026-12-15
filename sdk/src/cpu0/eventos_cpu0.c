@@ -21,7 +21,6 @@ void ev_enviar(uint8_t codigo, uint8_t severidad, const char *texto)
 {
     char t[MAVLINK_MSG_STATUSTEXT_FIELD_TEXT_LEN];
     mavlink_message_t msg;
-    McMensaje r;
     uint32_t k = 0;
     char d[3];
     int n = 0;
@@ -37,9 +36,16 @@ void ev_enviar(uint8_t codigo, uint8_t severidad, const char *texto)
         t[k++] = c;
     }
     mavlink_msg_statustext_pack(UGV_SYSID, UGV_COMPID, &msg, severidad, t, 0, 0);
-    r.msgid = msg.msgid; r.len = msg.len; r.sysid = 0; r.compid = 0; r.reservado = 0;
-    memcpy(r.payload, _MAV_PAYLOAD(&msg), msg.len);
-    mc_resp_poner(&r);                 /* la CPU1 lo envía a GRIFO y lo graba como $GUEVT */
+    ev_responder(&msg);                /* la CPU1 lo envía a GRIFO y lo graba como $GUEVT */
+}
+
+void ev_responder(const mavlink_message_t *msg)
+{
+    McMensaje r;
+    if (msg->len > MC_PAYLOAD) return;
+    r.msgid = msg->msgid; r.len = msg->len; r.sysid = 0; r.compid = 0; r.reservado = 0;
+    memcpy(r.payload, _MAV_PAYLOAD(msg), msg->len);
+    mc_resp_poner(&r);
 }
 
 static uint32_t segundos_a_ticks(float s, uint32_t def)

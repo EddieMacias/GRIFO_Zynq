@@ -25,6 +25,7 @@
 #include "perifericos_pl.h"
 #include "eventos_cpu0.h"
 #include "modos_cpu0.h"
+#include "mision_cpu0.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
@@ -34,6 +35,7 @@ static ImuRx g_imu_rx;                /* lector de la IMU Yahboom CMP10A (ICD 10
 static Failsafes g_fs;                /* failsafes de enlace y radio (eventos_cpu0.c) */
 static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 4.10) */
 static FsmModo g_fsm;                 /* interruptor CH5 y comandos de GRIFO (modos_cpu0.c) */
+static CargaMision g_carga;           /* subida y relectura de la misión (mision_cpu0.c) */
 
 /* ---------------- tus funciones (vacías en el ejemplo) ---------------- */
 /* IMU: la interrupción de su UART Lite pasa cada byte al lector, con el tick. */
@@ -172,7 +174,10 @@ static void atender_subida(const McMensaje *m)
     memset(&msg, 0, sizeof(msg));
     msg.msgid = m->msgid;
     msg.len   = m->len;
+    msg.sysid = m->sysid;
+    msg.compid = m->compid;
     memcpy(_MAV_PAYLOAD_NON_CONST(&msg), m->payload, m->len);
+    if (mision_mensaje(&g_carga, &g_ugv, &msg, g_ugv.estado.tick)) return;   /* MISSION_* (ICD 4.2) */
 
     switch (m->msgid) {
     case MAVLINK_MSG_ID_PARAM_SET: {
@@ -208,7 +213,7 @@ static void atender_subida(const McMensaje *m)
         (void)prueba_consigna(&g_prueba, &g_ugv, &sp, g_ugv.estado.tick);
         break;
     }
-    /* TODO: MISSION_COUNT / MISSION_ITEM_INT, UGV_CONFIG_*, GRIFO_GAIN_LOCK
+    /* TODO: UGV_CONFIG_*, GRIFO_GAIN_LOCK
      *       … con el mismo patrón: decode, aplicar, eco por mc_resp_poner. */
     default:
         break;
@@ -264,6 +269,7 @@ int main(void)
     imu_iniciar(&g_imu_rx);
     prueba_iniciar(&g_prueba);
     fsm_iniciar(&g_fsm);
+    mision_iniciar(&g_carga);
     g_ugv.estado.modo = 1u;                     /* arranca en HOLD (la memoria a cero sería MANUAL) */
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_FIFO_RX_RESET | XUL_CR_FIFO_TX_RESET);
     XUartLite_WriteReg(IMU_BASE, XUL_CONTROL_REG_OFFSET, XUL_CR_ENABLE_INTR);
@@ -285,6 +291,7 @@ int main(void)
         if (ev & EV_100HZ) {
             g_ugv.estado.tick = reloj_ticks();
             while (mc_cmd_sacar(&m)) atender_subida(&m);
+            mision_tick(&g_carga, &g_ugv, g_ugv.estado.tick);     /* reintentos de la subida */
 
             leer_sensores(); fusion_rumbo();
             fsm_modo_tick(&g_fsm, &g_ugv, g_fs.enlace);              /* interruptor CH5 → modo */

@@ -38,6 +38,7 @@ static Bateria bat;                   /* lo que se publica a la CPU0 */
 
 /* Para el log de la SD: lo que llegó de GRIFO, hasta que la CPU0 lo acepta o lo rechaza (eco) */
 static Mision   mis_rx;               /* ítems de la misión según llegan (MISSION_COUNT + MISSION_ITEM_INT) */
+static uint8_t  mis_subiendo;         /* 1 desde MISSION_COUNT hasta su MISSION_ACK (la relectura no se graba) */
 static uint16_t cmd_rx;               /* último COMMAND_LONG: número y sus dos primeros parámetros */
 static float    cmd_p1, cmd_p2;
 
@@ -125,7 +126,7 @@ static void anotar_en_log(const mavlink_message_t *msg)
         break;
     }
     case MAVLINK_MSG_ID_MISSION_ACK:
-        log_sd_mision(&mis_rx, mavlink_msg_mission_ack_get_type(msg));
+        if (mis_subiendo) { mis_subiendo = 0; log_sd_mision(&mis_rx, mavlink_msg_mission_ack_get_type(msg)); }
         break;
     case MAVLINK_MSG_ID_STATUSTEXT: {
         /* Eventos de la CPU0 (failsafes…): STATUSTEXT con el texto "E<código> <texto>", p. ej. "E5 Failsafe de enlace" */
@@ -228,6 +229,7 @@ static void procesar(const mavlink_message_t *msg)
         break;
     case MAVLINK_MSG_ID_MISSION_COUNT:
         mis_rx.n = mavlink_msg_mission_count_get_count(msg);
+        mis_subiendo = 1;
         if (mis_rx.n > UGV_MAX_WP) mis_rx.n = UGV_MAX_WP;
         break;
     case MAVLINK_MSG_ID_MISSION_ITEM_INT: {

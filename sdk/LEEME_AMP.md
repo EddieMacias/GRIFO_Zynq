@@ -91,7 +91,9 @@ las referencias, watchdog de 3 periodos, fin con el lazo 255), consignas rechaza
 `GRIFO_TUNING_STATUS` (la rellena la CPU0 en `ugv.sint`, la envía la CPU1).
 **FSM de modo** (`cpu0/modos_cpu0.c`, probada con `sdk/test/test_modos_cpu0.c`): interruptor CH5 y sentido CH6
 con histéresis, comandos de modo y armado de GRIFO con `COMMAND_ACK`, y el evento 18 con el motivo del rechazo.
+**Misión** (`cpu0/mision_cpu0.c`, probada con `sdk/test/test_mision_cpu0.c`): subida todo o nada con
+reintentos, relectura, borrado y rechazos (ICD 4.2).
 
-Falta: el resto de mensajes de telemetría (ICD 2b), misión, comandos y configs
-en la CPU0, los umbrales de batería (evento 7), el fin de misión (evento 10),
+Falta: el resto de mensajes de telemetría (ICD 2b), configs (UGV_CONFIG_*) y bloqueo de ganancias
+en la CPU0, el guiado, los umbrales de batería (evento 7), el fin de misión (evento 10),
 y la UART de la RPi4 en la CPU1.
