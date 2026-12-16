@@ -29,9 +29,9 @@ typedef struct {
 /* Las 16 ganancias van PRIMERO y en orden alfabético: el CRC (ICD 4.3) se calcula en este orden. */
 #define N_GANANCIAS 16
 static const ParamDef P[] = {
-    { "DIRIMAX",     OFF(ganancias.direccion.imax), T_F,  G_GAN, 0.0f,   60.0f,   10.0f },
+    { "DIRIMAX",     OFF(ganancias.direccion.imax), T_F,  G_GAN, 0.0f,   60.0f,   3.0f  },
     { "DIRKD",       OFF(ganancias.direccion.kd),   T_F,  G_GAN, 0.0f,   10.0f,   0.1f  },
-    { "DIRKI",       OFF(ganancias.direccion.ki),   T_F,  G_GAN, 0.0f,   50.0f,   0.2f  },
+    { "DIRKI",       OFF(ganancias.direccion.ki),   T_F,  G_GAN, 0.0f,   50.0f,   0.5f  },
     { "DIRKP",       OFF(ganancias.direccion.kp),   T_F,  G_GAN, 0.0f,   50.0f,   1.5f  },
     { "DIROMAX",     OFF(ganancias.direccion.omax), T_F,  G_GAN, 1.0f,   60.0f,   30.0f },
     { "DIRVARIABLE", OFF(ganancias.dir_variable),   T_U8, G_GAN, 0.0f,   2.0f,    0.0f  },

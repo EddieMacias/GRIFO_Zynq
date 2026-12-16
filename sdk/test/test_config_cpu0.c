@@ -47,14 +47,14 @@ int main(void)
     memset(&g_ugv, 0, sizeof(g_ugv)); g_ugv.estado.modo = 1;          /* HOLD, desarmado */
     cfg_defectos(&g_ugv);
     printf("CRC por defecto = 0x%08X (%u parametros)\n", cfg_crc_ganancias(&g_ugv), cfg_num_parametros());
-    OK(cfg_crc_ganancias(&g_ugv) == 0xA3A8F8E3u, "CRC de las ganancias por defecto = 0xA3A8F8E3 (vector del ICD 4.3)");
+    OK(cfg_crc_ganancias(&g_ugv) == 0xA2D0C657u, "CRC de las ganancias por defecto = 0xA2D0C657 (vector del ICD 4.3)");
     OK(g_ugv.config.batalla == 0.34f && g_ugv.config.encoder_cpr == 2048u && g_ugv.config.pwm_centro == 1500u &&
        g_ugv.config.motor_vnom == 0.0f && cfg_log_hz() == 20u, "valores por defecto de la configuracion");
 
     /* --- PARAM_SET --- */
     pset("PIDLKP", 75.0f);
     OK(eco_param("PIDLKP") == 75.0f && g_ugv.ganancias.rueda_l.kp == 75.0f, "PARAM_SET ganancia aceptado, eco 75");
-    OK(g_ugv.estado.crc_ganancias_actual != 0xA3A8F8E3u, "el CRC actual cambia con la ganancia");
+    OK(g_ugv.estado.crc_ganancias_actual != 0xA2D0C657u, "el CRC actual cambia con la ganancia");
     n_evt = 0; pset("PIDLKP", 5000.0f);
     OK(eco_param("PIDLKP") == 75.0f && n_evt == 1, "fuera de rango: eco del valor anterior + aviso");
     n_evt = 0; i = n_cola; pset("NOEXISTE", 1.0f);
