@@ -23,6 +23,7 @@
 #define EVT_MISION_COMPLETA   10u    /* último waypoint alcanzado */
 #define EVT_WATCHDOG_PRUEBA   16u    /* sin consigna en 3 periodos durante una prueba → HOLD */
 #define EVT_CONSIGNA_RECHAZADA 17u   /* TUNING_SETPOINT fuera de TUNING o con ganancias bloqueadas */
+#define EVT_ORIGEN            21u    /* origen WP0 fijado con la primera posición GPS válida */
 
 /* Severidad MAV_SEVERITY (cómo lo muestra GRIFO) */
 #define SEV_CRITICA  2u

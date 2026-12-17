@@ -31,6 +31,7 @@
 #include "guiado_cpu0.h"
 #include "fusion_cpu0.h"
 #include "bateria_cpu0.h"
+#include "origen_cpu0.h"
 
 EstadoUgv g_ugv;                      /* la pizarra de la CPU0 (la "verdad") */
 
@@ -46,6 +47,7 @@ static Prueba g_prueba;               /* prueba de sintonización en curso (ICD 
 static FsmModo g_fsm;                 /* interruptor CH5 y comandos de GRIFO (modos_cpu0.c) */
 static CargaMision g_carga;           /* subida y relectura de la misión (mision_cpu0.c) */
 static ProtBateria g_bat;             /* umbrales por celda (bateria_cpu0.c, ICD 10.7) */
+static OrigenAcum g_orig;             /* WP0: primera posición GPS válida (origen_cpu0.c, ICD 4.2b) */
 static FusionRumbo g_fus;             /* rumbo IMU + GPS (fusion_cpu0.c, ICD 10.2) */
 static Guia g_guia;                   /* guiado por waypoints, RTL y manual (guiado_cpu0.c) */
 
@@ -169,6 +171,11 @@ static void leer_sensores(void)
          g_ugv.salud.sensor_status |=  (uint16_t)(1u << SENSOR_BIT_IMU);
     else g_ugv.salud.sensor_status &= (uint16_t)~(1u << SENSOR_BIT_IMU);
     leer_gps(&g_gps_rx, &g_ugv.gps, SENSOR_BIT_GPS);
+    if (g_ugv.gps.epoca_nueva && origen_epoca(&g_orig, &g_ugv.origen, &g_ugv.gps, 1u, g_ugv.estado.tick)) {
+        char t[48];
+        origen_texto(&g_ugv.origen, t, sizeof(t));
+        ev_enviar(EVT_ORIGEN, SEV_INFO, t);     /* "E21 Origen WP0 4.6097123 -74.0817123" → $GUEVT */
+    }
 #ifdef DGPS_BASE
     leer_gps(&g_dgps_rx, &g_ugv.dgps, SENSOR_BIT_DGPS);
 #endif
@@ -320,6 +327,7 @@ int main(void)
     mc_iniciar_cpu0();
     imu_iniciar(&g_imu_rx);
     gps_iniciar(&g_gps_rx);
+    origen_iniciar(&g_orig, &g_ugv.origen);
 #ifdef DGPS_BASE
     gps_iniciar(&g_dgps_rx);
 #endif

@@ -68,6 +68,7 @@ int main(void)
     pasos(100, 10400);
     CHK(g_ugv.bateria.estado == 1u && strstr(ultimo, "Bateria en aviso"), "aviso");
     g_ugv.estado.armado = 1; g_ugv.estado.bloqueo_ganancias = 1; g_ugv.mision.n = 3; g_ugv.fusion.rumbo_valido = 1;
+    g_ugv.origen.valido = 1;
     ch5(1500); ch5(1900);
     CHK(g_ugv.estado.modo == 1u && strstr(ultimo, "Bateria baja"), "subir CH5 con batería en aviso: HOLD + E18");
 

@@ -110,7 +110,7 @@ int main(void)
 
     printf("3. Con misión: AUTO se acepta\n");
     g_ugv.rc.pwm_ch[RC_CH_MODO] = 1900; fsm_modo_tick(&f, &g_ugv, 0); fsm_modo_tick(&f, &g_ugv, 0);
-    g_ugv.estado.armado = 1; g_ugv.estado.bloqueo_ganancias = 1; g_ugv.fusion.rumbo_valido = 1;
+    g_ugv.estado.armado = 1; g_ugv.estado.bloqueo_ganancias = 1; g_ugv.fusion.rumbo_valido = 1; g_ugv.origen.valido = 1;
     CHK(fsm_comando(&f, &g_ugv, 0, 300, 0, 0) == 0 && g_ugv.estado.modo == 2, "MISSION_START → AUTO");
 
     printf("4. En AUTO no se acepta una misión nueva\n");

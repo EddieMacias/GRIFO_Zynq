@@ -307,6 +307,16 @@ static void enviar_1hz(void)
                                      0, 0, 0);
         enviar(&msg);
     }
+    {   /* GPS_GLOBAL_ORIGIN (ICD 4.2b): WP0 en cuanto se fija y luego cada 5 s */
+        static uint8_t enviado = 0, cuenta = 0;
+        const Origen *o = &ugv.origen;
+        if (o->valido && (!enviado || ++cuenta >= 5u)) {
+            mavlink_msg_gps_global_origin_pack(UGV_SYSID, UGV_COMPID, &msg, o->lat_e7, o->lon_e7,
+                                               (int32_t)(o->alt_m * 1000.0f), o->utc_us);
+            enviar(&msg);
+            enviado = 1;  cuenta = 0;
+        }
+    }
     {   /* SERVO_OUTPUT_RAW: 1 motor izq., 2 motor der. (1500 ± 5 µs por %), 3 servo en µs */
         const Control *k = &ugv.control;
         mavlink_msg_servo_output_raw_pack(UGV_SYSID, UGV_COMPID, &msg, ugv.estado.tick * 10000u, 0,

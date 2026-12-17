@@ -62,11 +62,13 @@ static const char *motivo_no(const FsmModo *f, const EstadoUgv *u, uint8_t modo,
         if (u->bateria.estado >= 1u) return "Bateria baja";
         if (u->estado.bloqueo_ganancias != 1u) return "Ganancias sin bloquear";   /* LOCKED */
         if (u->mision.n < 2u) return "Sin mision cargada";
+        if (!u->origen.valido) return "Sin origen WP0: espera al GPS";
         if (!u->fusion.rumbo_valido) return "Sin rumbo: avanza unos metros";
         return 0;
     case MODO_RTL:
         if (u->mision.n < 1u) return "Sin Home";
         if (u->bateria.estado >= 3u) return "Bateria en proteccion";
+        if (!u->origen.valido) return "Sin origen WP0: espera al GPS";
         if (!u->fusion.rumbo_valido) return "Sin rumbo: avanza unos metros";
         return 0;
     case MODO_TUNING:
