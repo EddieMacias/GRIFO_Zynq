@@ -111,7 +111,7 @@ static int perseguir(Guia *g, EstadoUgv *u, int32_t la, int32_t oa, int32_t lb, 
     const ConfigUgv *c = &u->config;
     Guiado *gd = &u->guiado;
     const int32_t lp = u->gps.latitude_e7, op = u->gps.longitude_e7;
-    const float L = def(c->lookahead, 2.0f), batalla = def(c->batalla, 0.34f);
+    const float L = def(c->lookahead, 1.5f), batalla = def(c->batalla, 0.34f);
     double bn, be, pn, pe, largo, tn, te, s, xte, an, ae, falta;
     float psi, psi_ref, alfa, kappa, delta, v, dist;
 
@@ -203,7 +203,7 @@ void guia_tick(Guia *g, EstadoUgv *u, uint32_t tick)
         if (modo == MODO_RTL) {
             if (m->n < 1u) { u->estado.modo = MODO_HOLD; parar(g, u); return; }
             if (perseguir(g, u, g->rtl_lat_e7, g->rtl_lon_e7, m->wp[0].lat_e7, m->wp[0].lon_e7,
-                          def(m->wp[0].radio_llegada_m, def(u->config.radio_wp, 2.0f)), 1)) {
+                          def(m->wp[0].radio_llegada_m, def(u->config.radio_wp, 1.0f)), 1)) {
                 u->estado.modo = MODO_HOLD;
                 parar(g, u);
                 ev_enviar(EVT_HOME_ALCANZADO, SEV_INFO, "Llegada a Home");
@@ -215,7 +215,7 @@ void guia_tick(Guia *g, EstadoUgv *u, uint32_t tick)
         while (k < m->n) {
             const Waypoint *a = &m->wp[k - 1u], *b = &m->wp[k];
             if (!perseguir(g, u, a->lat_e7, a->lon_e7, b->lat_e7, b->lon_e7,
-                           def(b->radio_llegada_m, def(u->config.radio_wp, 2.0f)), k + 1u == m->n)) break;
+                           def(b->radio_llegada_m, def(u->config.radio_wp, 1.0f)), k + 1u == m->n)) break;
             k++;                                       /* alcanzado: la CPU1 graba "WPk alcanzado" */
         }
         gd->wp_actual = k;

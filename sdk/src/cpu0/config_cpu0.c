@@ -67,14 +67,14 @@ static const ParamDef P[] = {
     /* --- Tracción y guiado (UGV_CONFIG_DRIVE) --- */
     { "INVERTIRMOTORIZQ", 2u,  T_FLAG, G_PLAT, 0.0f, 1.0f, 0.0f },
     { "INVERTIRMOTORDER", 4u,  T_FLAG, G_PLAT, 0.0f, 1.0f, 0.0f },
-    { "DIFERENCIAL",      8u,  T_FLAG, G_PLAT, 0.0f, 1.0f, 0.0f },
+    { "DIFERENCIAL",      8u,  T_FLAG, G_PLAT, 0.0f, 1.0f, 1.0f },
     { "MANUALPID",        16u, T_FLAG, G_PLAT, 0.0f, 1.0f, 0.0f },
     { "VELMAX",      OFF(config.vel_max),      T_F,   G_PLAT, 0.1f,   20.0f,     2.0f   },
     { "ACELMAX",     OFF(config.acel_max),     T_F,   G_PLAT, 0.1f,   20.0f,     1.0f   },
     { "FRENADOMAX",  OFF(config.frenado_max),  T_F,   G_PLAT, 0.1f,   20.0f,     2.0f   },
     { "VELCRUCERO",  OFF(config.vel_crucero),  T_F,   G_PLAT, 0.1f,   20.0f,     1.0f   },
-    { "RADIOWP",     OFF(config.radio_wp),     T_F,   G_PLAT, 0.2f,   50.0f,     2.0f   },
-    { "LOOKAHEAD",   OFF(config.lookahead),    T_F,   G_PLAT, 0.2f,   50.0f,     2.0f   },
+    { "RADIOWP",     OFF(config.radio_wp),     T_F,   G_PLAT, 0.2f,   50.0f,     1.0f   },
+    { "LOOKAHEAD",   OFF(config.lookahead),    T_F,   G_PLAT, 0.2f,   50.0f,     1.5f   },
     { "DECLINACION", OFF(config.declinacion),  T_F,   G_PLAT, -30.0f, 30.0f,     -7.5f  },
     { "MANUALMAX",   OFF(config.manual_max),   T_U8,  G_PLAT, 0.0f,   100.0f,    100.0f },
     /* --- Seguridad (UGV_CONFIG_SAFETY) --- */
